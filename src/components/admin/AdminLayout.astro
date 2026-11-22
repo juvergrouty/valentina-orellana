@@ -29,7 +29,7 @@ const path = current ?? '';
 const tInicioLayout = Date.now();
 // El Inicio carga los avisos antes (index.astro) y deja sus tiempos en Astro.locals.tiemposPanel.
 const tiemposPanel: Record<string, number> = ((Astro.locals as { tiemposPanel?: Record<string, number> }).tiemposPanel ??= {});
-const { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, calendarioPendiente, pausasPorAprobar }
+const { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, calendarioPendiente, pausasPorAprobar, chatsAsistente }
   = avisosPrecargados ?? await cargarAvisosPanel(Astro.url.origin, tiemposPanel);
 // Passkey (16 oct 2026): franja para registrarla / hacerla obligatoria (src/lib/passkey/servidor.ts).
 const tPasskey = Date.now();
@@ -59,6 +59,8 @@ const navMain = [
   { href: '/admin/comunicaciones', label: 'Comunicaciones', icon: 'message'                 },
   // Seguimientos automáticos a consultas y pacientes (18 nov 2026, ver src/lib/seguimientos/).
   { href: '/admin/seguimientos',   label: 'Seguimientos',   icon: 'message'                 },
+  // Asistente de WhatsApp (22 nov 2026, ver src/lib/asistente/).
+  { href: '/admin/asistente',      label: 'Asistente de WhatsApp', icon: 'message'          },
   { href: '/admin/finanzas',       label: 'Finanzas',       icon: 'dollar'                  },
   { href: '/admin/evaluaciones',   label: 'Evaluaciones',   icon: 'clipboard'               },
   { href: '/admin/reportes',       label: 'Reportes',       icon: 'bar-chart'               },
@@ -886,6 +888,26 @@ input[type="radio"]    { width: auto; accent-color: #4f5ce8; }
       </div>
     )}
     <AlertasTranscriptor />
+    {/* Asistente de WhatsApp (22 nov 2026): riesgo o chats que pasaron a ella, cada uno con su "Ya lo vi". */}
+    {(chatsAsistente ?? []).length > 0 && (
+      <div role="alert" style={`background:${chatsAsistente.some((c) => c.estado === 'riesgo' || /riesgo/i.test(c.motivo ?? '')) ? '#9B2C2C' : '#576352'};color:#fff;padding:0.75rem 1.25rem;font-size:0.85rem;line-height:1.5;`}>
+        <p style="font-weight:700;margin:0 0 0.35rem;">💬 {chatsAsistente.length === 1 ? 'Un chat de WhatsApp necesita que lo sigas tú' : `${chatsAsistente.length} chats de WhatsApp necesitan que los sigas tú`}</p>
+        <ul style="margin:0;padding-left:1.1rem;">
+          {chatsAsistente.map((c) => (
+            <li style="margin:0.25rem 0;">
+              {c.nombre || `+${c.telefono}`} · {c.motivo || 'Pasó a ti'}{' '}
+              <a href={`https://wa.me/${c.telefono}`} target="_blank" rel="noopener" style="color:#fff;text-decoration:underline;">Abrir el chat</a>{' '}
+              <form method="POST" action="/api/admin/asistente" style="display:inline;">
+                <input type="hidden" name="accion" value="visto" />
+                <input type="hidden" name="id" value={c.id} />
+                <input type="hidden" name="redirect" value={urlVuelta} />
+                <button type="submit" style="background:none;color:#fff;border:1px solid rgba(255,255,255,.6);border-radius:4px;padding:0.15rem 0.5rem;font-size:0.78rem;cursor:pointer;">Ya lo vi</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
     {/* Seguimientos (18 nov 2026): mensajes listos que nunca salen sin su aprobación. */}
     {(pausasPorAprobar ?? 0) > 0 && current !== '/admin/seguimientos' && (
       <div role="status" style="background:#576352;color:#fff;padding:0.6rem 1.25rem;font-size:0.85rem;font-weight:600;">

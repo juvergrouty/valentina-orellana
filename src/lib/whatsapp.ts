@@ -52,7 +52,7 @@ function normalizePhone(phone: string): string {
 // devuelve un error explícito (se registra en los logs) en vez de fallar en
 // silencio — no hay forma de saber de antemano si tu cuenta ya tiene una
 // plantilla aprobada sin revisar el Business Manager.
-export async function sendWhatsappText(toPhone: string, body: string): Promise<{ sent: boolean; reason?: string }> {
+export async function sendWhatsappText(toPhone: string, body: string): Promise<{ sent: boolean; reason?: string; id?: string }> {
   const cfg = await getWhatsappConfig();
   if (!cfg) return { sent: false, reason: 'whatsapp_not_connected' };
 
@@ -77,7 +77,9 @@ export async function sendWhatsappText(toPhone: string, body: string): Promise<{
       await logError('whatsapp/texto', 'Falló el envío de WhatsApp', { to, reason });
       return { sent: false, reason };
     }
-    return { sent: true };
+    // Id del mensaje (wamid): el asistente lo guarda para reconocer su propio eco (smb_message_echoes).
+    const id = typeof data?.messages?.[0]?.id === 'string' ? data.messages[0].id : undefined;
+    return { sent: true, ...(id ? { id } : {}) };
   } catch (e) {
     console.error('[whatsapp] send exception:', e);
     const reason = e instanceof Error ? e.message : 'unknown';

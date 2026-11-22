@@ -144,7 +144,17 @@ export type AvisosPanel = {
   pagosPorDevolver: PagoPorDevolver[] | null;
   // Mensajes de seguimiento por aprobar (18 nov 2026).
   pausasPorAprobar: number;
+  // Asistente de WhatsApp (22 nov 2026): chats con riesgo o que pasaron a Vale, hasta "Ya lo vi".
+  chatsAsistente: ChatAsistente[];
 };
+export type ChatAsistente = { id: string; nombre: string | null; telefono: string; estado: string; motivo: string | null };
+
+async function chatsAsistenteSinVer(): Promise<ChatAsistente[]> {
+  const { data, error } = await supabase.from('asistente_conversaciones').select('id, nombre, telefono, estado, motivo')
+    .eq('aviso_visto', false).order('actualizado_at', { ascending: false }).limit(10);
+  if (error) return []; // migración 0029 sin aplicar
+  return (data ?? []) as ChatAsistente[];
+}
 
 /** Medición de tiempos (5 nov 2026: "por qué demora tanto el panel"): cuánto tarda cada aviso, en ms.
  *  Solo números, sin datos; AdminLayout los deja en una etiqueta interna del HTML. */
@@ -153,7 +163,7 @@ export async function cargarAvisosPanel(origen: string, tiempos?: Record<string,
     const t0 = Date.now();
     return p.finally(() => { if (tiempos) tiempos[nombre] = Date.now() - t0; });
   };
-  const [newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, , cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar] = await Promise.all([
+  const [newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, , cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, chatsAsistente] = await Promise.all([
     // Errores nuevos desde la última visita a /admin/logs (pedido explícito de
     // Valentina, 24 sep 2026: "queda visible en /admin/logs" no sirve si nadie mira).
     medir('errores', contarErroresNuevos().catch(() => 0)),
@@ -193,6 +203,7 @@ export async function cargarAvisosPanel(origen: string, tiempos?: Record<string,
     // Google Calendar: eventos por borrar o mover que se están reintentando (28 oct 2026, ver syncCalendar.ts).
     medir('calendarioPendiente', listarCalendarioPendiente().catch((): AvisoCalendario[] | null => null)),
     medir('pausas', contarPausasPorAprobar().catch(() => 0)),
+    medir('asistente', chatsAsistenteSinVer().catch((): ChatAsistente[] => [])),
   ]);
-  return { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar };
+  return { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, chatsAsistente };
 }

@@ -34,6 +34,8 @@ export function calcularCanal(first: OrigenTouch | null, last: OrigenTouch | nul
   const ref = (t.referrer_host ?? '').toLowerCase();
   const hay = (re: RegExp) => re.test(src) || re.test(ref);
   if (t.gclid || t.gbraid || t.wbraid || (src === 'google' && ['cpc', 'ppc', 'paid'].includes(med))) return 'Google Ads';
+  // Reservas que deja el asistente de WhatsApp (src/lib/asistente/reglas.ts, origenReserva).
+  if (src === 'whatsapp') return ['anuncio', 'mensaje_anuncio'].includes(med) ? 'WhatsApp (anuncio)' : 'WhatsApp';
   if (hay(/instagram|^ig$/)) return 'Instagram';
   if (hay(/facebook|^fb$/)) return 'Facebook';
   if (hay(/doctoralia/)) return 'Doctoralia';

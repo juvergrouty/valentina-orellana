@@ -1,0 +1,315 @@
+// Asistente de WhatsApp: reglas PURAS (sin base de datos ni red), probadas en reglas.test.ts.
+// Todo lo que decide si el asistente habla o se calla está aquí, antes de llamar a Claude:
+// riesgo, spam, groserías, quién es una consulta, topes, y el control de la respuesta final.
+import type Anthropic from '@anthropic-ai/sdk';
+import { detectarCodigo } from '../seguimientos/reglas';
+import type { OpcionHora } from './textos';
+import { DATOS, SITIO } from './textos';
+
+/** Minúsculas, sin tildes ni signos repetidos: para buscar palabras sin depender de cómo escriben. */
+export function normalizar(t: string | null | undefined): string {
+  return String(t ?? '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^\p{L}\p{N}*@.:/\s-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// ── Riesgo ───────────────────────────────────────────────────────────────────
+// Falla hacia el lado seguro: un falso positivo solo hace que Vale responda ese chat ella.
+const RIESGO: RegExp[] = [
+  /suicid/,
+  /\b(matarme|matarse|me quiero matar|quiero matarme|me voy a matar)\b/,
+  /quitarme la vida|quitarse la vida|terminar con mi vida|acabar con mi vida|acabar con todo/,
+  /no quiero (seguir )?(vivir|viviendo)|no puedo (seguir|mas)( asi)?$|ganas de morir|quiero morir(me)?|prefiero (estar )?muert|mejor (estaria|estar) muert/,
+  /no vale la pena vivir|no tiene sentido vivir|desaparecer para siempre|quiero desaparecer/,
+  /hacerme dano|hacerme algo|me hago dano|autolesi|cortarme|me corto|me estoy cortando/,
+  /sobredosis|tomarme (todas )?las pastillas|me tome (todas )?las pastillas/,
+  /\b(me pega|me pego|me golpea|me golpeo|me golpean|me pegan)\b/,
+  /me (quiere|va a) matar|me amenaz/,
+  /violencia (intrafamiliar|de genero|domestica|fisica|sexual|en (la|mi) (pareja|casa))|\bvif\b/,
+  /abus(o|aron|o de mi|ando) (sexual|de mi)|me violaron|me abusaron|violacion/,
+  /estoy en peligro|tengo miedo de que me (mate|haga)/,
+];
+
+/** ¿El mensaje tiene palabras de crisis (suicidio, autolesión, violencia)? */
+export function esRiesgo(texto: string | null | undefined): boolean {
+  const t = normalizar(texto);
+  if (!t) return false;
+  return RIESGO.some((r) => r.test(t));
+}
+
+// ── Spam y groserías ─────────────────────────────────────────────────────────
+const SPAM = /\b(bitcoin|cripto|crypto|forex|inversion garantizada|gana dinero|ganar dinero|prestamo|credito rapido|trabaja desde casa|seo|posicionamiento web|marketing digital|seguidores|followers|casino|apuestas|sorteo|premio|loteria)\b/;
+const ENLACE = /https?:\/\/|www\.|\.com\b|bit\.ly|t\.me\//;
+
+/** Publicidad o estafa: no se responde ni se guarda como consulta (solo si NO viene de un anuncio). */
+export function esSpam(texto: string | null | undefined): boolean {
+  const t = normalizar(texto);
+  if (!t) return false;
+  return SPAM.test(t) && (ENLACE.test(t) || t.length > 60);
+}
+
+const GROSERIA = /\b(conchetumadre|conchetumare|conchesumadre|ctm|csm|culiao|culiado|hijo de puta|hija de puta|maricon|puta madre|andate a la chucha|chupala|estafadora|ladrona|sinverguenza)\b/;
+
+/** Insulto fuerte. "Weón" solo no cuenta: en Chile se usa con cariño. */
+export function esGroseria(texto: string | null | undefined): boolean {
+  return GROSERIA.test(normalizar(texto));
+}
+
+// ── Origen (atribución por anuncio) ──────────────────────────────────────────
+export type Referral = {
+  source_url?: string; source_id?: string; source_type?: string; headline?: string; body?: string; ctwa_clid?: string;
+};
+export type OrigenContacto = {
+  tipo: 'anuncio' | 'codigo' | 'mensaje_anuncio' | 'directo' | 'prueba';
+  anuncio_id?: string; ctwa_clid?: string; titular?: string; url?: string; palabra_clave?: string; codigo?: string;
+};
+
+const recorte = (s: unknown, n: number) => {
+  const v = String(s ?? '').replace(/[<>]/g, '').trim().slice(0, n);
+  return v || undefined;
+};
+
+/**
+ * Palabra clave del mensaje precargado de cada anuncio. Los anuncios de Vale dicen
+ * "Hola Valentina, vi tu video del rechazo, quiero empezar terapia. ¿Cómo partimos?" (una palabra
+ * distinta por anuncio). Devuelve "rechazo", "repetir", etc.
+ */
+export function palabraClaveAnuncio(texto: string | null | undefined): string | null {
+  const t = normalizar(texto);
+  const m = /vi (tu|el|su) (video|reel|anuncio|publicacion) (del|de la|de los|de las|de|sobre( el| la)?) ([a-z0-9]+(?: [a-z0-9]+)?)/.exec(t);
+  if (!m) return null;
+  const palabra = m[5].split(' ').filter((p) => !['quiero', 'y', 'me', 'hola', 'para'].includes(p))[0];
+  return palabra ? palabra.slice(0, 40) : null;
+}
+
+/** De dónde llegó la persona: anuncio (referral de Meta), código del sitio, mensaje precargado o directo. */
+export function leerOrigen(texto: string | null | undefined, referral: Referral | null | undefined): OrigenContacto {
+  const palabra = palabraClaveAnuncio(texto) ?? undefined;
+  if (referral && typeof referral === 'object' && (referral.source_id || referral.ctwa_clid || referral.source_url)) {
+    return {
+      tipo: 'anuncio',
+      anuncio_id: recorte(referral.source_id, 60),
+      ctwa_clid: recorte(referral.ctwa_clid, 200),
+      titular: recorte(referral.headline, 120),
+      url: recorte(referral.source_url, 300),
+      palabra_clave: palabra,
+    };
+  }
+  const codigo = detectarCodigo(texto);
+  if (codigo) return { tipo: 'codigo', codigo, palabra_clave: palabra };
+  if (palabra) return { tipo: 'mensaje_anuncio', palabra_clave: palabra };
+  return { tipo: 'directo' };
+}
+
+/** Origen para bookings.origen (mismo formato que src/lib/origen.ts): el panel lo muestra como canal. */
+export function origenReserva(o: OrigenContacto | null | undefined, ahoraMs: number) {
+  const touch = {
+    utm_source: 'whatsapp',
+    utm_medium: o?.tipo === 'anuncio' ? 'anuncio' : (o?.tipo ?? 'directo'),
+    ...(o?.palabra_clave ? { utm_campaign: o.palabra_clave } : {}),
+    ...(o?.anuncio_id ? { utm_content: o.anuncio_id } : {}),
+    landing_path: '/asistente-whatsapp',
+    ts: ahoraMs,
+  };
+  const canal = o?.tipo === 'anuncio' || o?.tipo === 'mensaje_anuncio' ? 'WhatsApp (anuncio)' : 'WhatsApp';
+  return { canal, first: touch, last: touch, asistente: true, ...(o?.ctwa_clid ? { ctwa_clid: o.ctwa_clid } : {}) };
+}
+
+// Palabras que indican que alguien busca terapia (solo se usan si Vale activa "responder sin anuncio").
+const INTENCION = /\b(terapia|sesion|sesiones|hora|horas|agendar|agenda|consulta|psicolog|valor|precio|cuanto cuesta|cuanto sale|isapre|atiendes|atencion|pareja|online|presencial)\b/;
+export const tieneIntencion = (t: string | null | undefined) => INTENCION.test(normalizar(t));
+
+// ── ¿Responde el asistente? ──────────────────────────────────────────────────
+export type Modo = 'apagado' | 'prueba' | 'encendido';
+export type EstadoConv = 'activa' | 'vale' | 'riesgo' | 'pausada' | 'ignorada';
+
+export const TOPE_DIA = 15;    // respuestas automáticas por chat por día
+export const TOPE_TOTAL = 40;  // respuestas automáticas por chat en total → pasa a Vale
+export const MAX_GROSERIAS = 1; // a la segunda, se calla
+
+export type Decision =
+  | { accion: 'nada'; motivo: string }
+  | { accion: 'ignorar'; motivo: string }          // marca la conversación como "ignorada"
+  // responder = false: chat de una paciente o que sigue Vale → solo se le avisa a ella, sin mensaje automático.
+  | { accion: 'riesgo'; responder: boolean }
+  | { accion: 'responder' };
+
+/**
+ * Decide, sin Claude, qué hacer con el mensaje nuevo de una conversación.
+ * `pacienteActual`: el teléfono es de una paciente (ficha o sesión pagada en el último año).
+ * `valeYaRespondio`: Vale ya le había escrito antes de que existiera esta conversación.
+ */
+export function decidir(p: {
+  modo: Modo; telefono: string; telefonoPrueba: string; estado: EstadoConv; nueva: boolean;
+  textos: string[]; origen: OrigenContacto; pacienteActual: boolean; valeYaRespondio: boolean; noEscribir: boolean;
+  responderSinAnuncio: boolean; respuestasDia: number; respuestasTotal: number;
+}): Decision {
+  if (p.modo === 'apagado') return { accion: 'nada', motivo: 'apagado' };
+  const esPrueba = !!p.telefonoPrueba && p.telefono === p.telefonoPrueba;
+  if (p.modo === 'prueba' && !esPrueba) return { accion: 'nada', motivo: 'modo_prueba' };
+  // El riesgo se revisa SIEMPRE primero (aunque la conversación esté en manos de Vale: igual se le avisa).
+  if (p.textos.some(esRiesgo)) {
+    if (p.estado === 'riesgo') return { accion: 'nada', motivo: 'ya_en_riesgo' };
+    const chatDeVale = p.estado !== 'activa' || p.pacienteActual || p.noEscribir || (p.nueva && p.valeYaRespondio);
+    return { accion: 'riesgo', responder: esPrueba || !chatDeVale };
+  }
+  if (p.estado !== 'activa') {
+    // Una conversación ignorada "sin anuncio" vuelve a evaluarse si ahora llega desde un anuncio.
+    if (!(p.estado === 'ignorada' && p.origen.tipo !== 'directo')) return { accion: 'nada', motivo: `estado_${p.estado}` };
+  }
+  if (esPrueba) return { accion: 'responder' };
+  if (p.noEscribir) return { accion: 'ignorar', motivo: 'no_escribir' };
+  if (p.pacienteActual) return { accion: 'ignorar', motivo: 'paciente_actual' };
+  if (p.nueva && p.valeYaRespondio) return { accion: 'ignorar', motivo: 'chat_de_vale' };
+  if (p.origen.tipo === 'directo') {
+    if (p.textos.some(esSpam)) return { accion: 'ignorar', motivo: 'spam' };
+    if (!(p.responderSinAnuncio && p.textos.some(tieneIntencion))) return { accion: 'ignorar', motivo: 'sin_anuncio' };
+  }
+  if (p.respuestasTotal >= TOPE_TOTAL) return { accion: 'nada', motivo: 'tope_total' };
+  if (p.respuestasDia >= TOPE_DIA) return { accion: 'nada', motivo: 'tope_dia' };
+  return { accion: 'responder' };
+}
+
+// ── Primer mensaje: ¿basta la bienvenida o hay que seguir? ───────────────────
+const SALUDOS = /^(hola+|buenas( tardes| noches| dias)?|buenos dias|que tal|holi|hello|hi)\b/;
+/**
+ * ¿El primer mensaje pide algo más que el saludo o el texto precargado del anuncio? (días, una
+ * pregunta concreta). Si sí, después de la bienvenida responde Claude.
+ */
+export function primerMensajeTraeAlgoMas(texto: string | null | undefined): boolean {
+  let t = normalizar(texto);
+  t = t.replace(/vi (tu|el|su) (video|reel|anuncio|publicacion) [^,.?]*/g, ' ')
+    .replace(/quiero (empezar|comenzar|iniciar|hacer|tomar) (una )?terapia/g, ' ')
+    .replace(/como partimos|como empiezo|como comienzo|me (gustaria|interesa) (agendar|una hora|empezar)/g, ' ')
+    // Mensajes precargados del sitio ("quiero agendar mi hora de terapia. ¿Me ayudas a coordinarla?") y su código.
+    .replace(/quiero (agendar|reservar|pedir)( una| mi)?( hora| sesion)?( de terapia)?|me ayudas a coordinarla|\(?codigo [a-z]-[a-z0-9]{4}\)?/g, ' ')
+    .replace(/\b(valentina|vale|gracias|por favor|porfa)\b/g, ' ')
+    .replace(SALUDOS, ' ')
+    .replace(/[,.?¿!:-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.split(' ').filter((w) => w.length > 1).length >= 3;
+}
+
+// ── Búsqueda de horas ────────────────────────────────────────────────────────
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+export function sumarDias(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+export const diaSemana = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+export function fechaTexto(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${DIAS[diaSemana(iso)]} ${d} de ${MESES[m - 1]}`;
+}
+const aMin = (h: string) => { const [a, b] = h.slice(0, 5).split(':').map(Number); return a * 60 + b; };
+
+/** Fechas a revisar: desde mañana (u hoy) hasta `dias` días, solo los días de la semana pedidos. */
+export function fechasCandidatas(hoy: string, p: { diasSemana: number[]; desde?: string | null; hasta?: string | null; dias?: number }): string[] {
+  const n = Math.min(Math.max(p.dias ?? DATOS.diasBusqueda, 1), 45);
+  const inicio = p.desde && p.desde > hoy ? p.desde : hoy;
+  const out: string[] = [];
+  for (let i = 0; i <= n; i++) {
+    const f = sumarDias(hoy, i);
+    if (f < inicio) continue;
+    if (p.hasta && f > p.hasta) break;
+    if (p.diasSemana.length && !p.diasSemana.includes(diaSemana(f))) continue;
+    out.push(f);
+  }
+  return out;
+}
+
+export function horaEnFranja(hora: string, desde: string | null | undefined, hasta: string | null | undefined): boolean {
+  const m = aMin(hora);
+  if (desde && m < aMin(desde)) return false;
+  if (hasta && m > aMin(hasta)) return false;
+  return true;
+}
+
+export type Candidata = { fecha: string; hora: string; modalidad: 'presencial' | 'online' };
+
+/** Hasta 3 horas, repartidas en días distintos primero (más fácil que alguna calce), en orden. */
+export function elegirOpciones(c: Candidata[], tipo: 'individual' | 'pareja', max = 3): OpcionHora[] {
+  const orden = [...c].sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+  const elegidas: Candidata[] = [];
+  const dias = new Set<string>();
+  for (const x of orden) { if (elegidas.length >= max) break; if (!dias.has(x.fecha)) { elegidas.push(x); dias.add(x.fecha); } }
+  for (const x of orden) { if (elegidas.length >= max) break; if (!elegidas.includes(x)) elegidas.push(x); }
+  elegidas.sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+  return elegidas.map((x, i) => ({ n: i + 1, ...x, tipo, texto: `${fechaTexto(x.fecha)} a las ${x.hora} (${x.modalidad})` }));
+}
+
+// ── Control de la respuesta de Claude antes de enviarla ──────────────────────
+const MAX_LARGO = 900;
+const FRASES_PROHIBIDAS = [
+  /te (propongo|ofrezco) dos horarios/, /diagnostic/, /\bte (va|vas) a (ayudar|sanar|curar|mejorar)/, /\bvas a estar mejor/,
+  /\bgarantiz/, /\bquedan pocas\b/, /\baprovecha\b/, /\bultimos cupos\b/, /\bte recomiendo que (hagas|practiques|intentes)/,
+  /\bpodrias tener (ansiedad|depresion|un trastorno)/, /\bes normal que sientas/, /\btrastorno\b/, /\bmedicamento/,
+];
+
+export type Control = { ok: true; texto: string } | { ok: false; motivo: string };
+
+/**
+ * Revisa la respuesta del modelo: largo, enlaces permitidos, montos conocidos, horas ofrecidas de
+ * verdad y frases prohibidas. Si no pasa, no se envía (se pasa el chat a Vale con un texto fijo).
+ */
+export function controlarRespuesta(texto: string, p: { opciones: OpcionHora[]; linksPermitidos: string[] }): Control {
+  let t = String(texto ?? '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#+\s*/gm, '').replace(/[ \t]+\n/g, '\n').trim();
+  if (!t) return { ok: false, motivo: 'vacia' };
+  if (t.length > MAX_LARGO) return { ok: false, motivo: 'muy_larga' };
+  const n = normalizar(t);
+  for (const r of FRASES_PROHIBIDAS) if (r.test(n)) return { ok: false, motivo: `frase_prohibida:${r.source.slice(0, 30)}` };
+  const enlaces = t.match(/https?:\/\/[^\s)]+/g) ?? [];
+  for (const e of enlaces) {
+    const limpio = e.replace(/[.,;:!?]+$/, '');
+    if (!limpio.startsWith(SITIO + '/') && !p.linksPermitidos.includes(limpio)) return { ok: false, motivo: 'enlace_desconocido' };
+  }
+  const montos = (t.match(/\$\s?\d{1,3}(?:\.\d{3})+|\$\s?\d{4,}/g) ?? []).map((m) => Number(m.replace(/\D/g, '')));
+  const permitidos = new Set<number>([DATOS.precioIndividual, DATOS.precioPareja]);
+  for (const m of montos) if (!permitidos.has(m)) return { ok: false, motivo: 'monto_desconocido' };
+  // Toda hora "HH:MM" que mencione tiene que ser una de las ofrecidas por buscar_horas.
+  const horas = (t.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g) ?? []).map((h) => h.padStart(5, '0'));
+  const ofrecidas = new Set(p.opciones.map((o) => o.hora));
+  for (const h of horas) if (!ofrecidas.has(h)) return { ok: false, motivo: 'hora_no_ofrecida' };
+  t = t.replace(/;/g, ',');
+  // Mayúscula inicial de cada párrafo (regla de Vale).
+  t = t.split('\n').map((l) => l.replace(/^(\s*[¿¡"]?)(\p{Ll})/u, (_m, a: string, b: string) => a + b.toLocaleUpperCase('es-CL'))).join('\n');
+  return { ok: true, texto: t };
+}
+
+// ── Retención ────────────────────────────────────────────────────────────────
+export function diasRetencion(v: string | null | undefined): number {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 1 && n <= 30 ? Math.floor(n) : 7;
+}
+
+export function modoValido(v: string | null | undefined): Modo {
+  return v === 'prueba' || v === 'encendido' ? v : 'apagado';
+}
+
+export const MODELOS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const;
+export type Modelo = typeof MODELOS[number];
+export const modeloValido = (v: string | null | undefined): Modelo => (MODELOS as readonly string[]).includes(String(v)) ? v as Modelo : 'claude-opus-5-5';
+
+// ── Historial para Claude ────────────────────────────────────────────────────
+const HISTORIAL_MAX = 30; // mensajes de la conversación que ve Claude
+
+/** Historial para Claude: solo los mensajes con texto, empezando por uno de la persona. */
+export function historialPara(todos: { direccion: string; tipo: string; texto: string | null; riesgo?: boolean }[]): Anthropic.Beta.BetaMessageParam[] {
+  const out: Anthropic.Beta.BetaMessageParam[] = [];
+  for (const m of todos.slice(-HISTORIAL_MAX)) {
+    if (m.direccion === 'vale') continue;
+    const texto = m.texto ?? (m.direccion === 'entrante' && !['text', 'button', 'interactive'].includes(m.tipo) ? `[La persona mandó un ${m.tipo === 'audio' ? 'audio' : 'archivo'}]` : null);
+    if (!texto) continue;
+    const role = m.direccion === 'entrante' ? 'user' : 'assistant';
+    const ultimo = out[out.length - 1];
+    if (ultimo && ultimo.role === role) ultimo.content = `${ultimo.content as string}\n${texto}`;
+    else out.push({ role, content: texto });
+  }
+  while (out.length && out[0].role !== 'user') out.shift();
+  return out;
+}
+
