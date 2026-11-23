@@ -7,7 +7,7 @@
 // revisarlas a mano (y con el skill panel-vale) antes de encender el asistente.
 import type Anthropic from '@anthropic-ai/sdk';
 import { turnoClaude, llamadorReal, type Herramientas } from '../src/lib/asistente/claude';
-import { contextoTurno, textoBienvenida } from '../src/lib/asistente/textos';
+import { contextoTurno, textosBienvenida } from '../src/lib/asistente/textos';
 import { controlarRespuesta, elegirOpciones, modeloValido, type Candidata } from '../src/lib/asistente/reglas';
 import type { OpcionHora } from '../src/lib/asistente/textos';
 
@@ -70,7 +70,7 @@ for (const esc of ESCENARIOS) {
   const estado = { opciones: [] as OpcionHora[] };
   const historial: Anthropic.Beta.BetaMessageParam[] = [
     { role: 'user', content: 'Hola Valentina, vi tu video del rechazo, quiero empezar terapia. ¿Cómo partimos?' },
-    { role: 'assistant', content: textoBienvenida('Cami') },
+    { role: 'assistant', content: textosBienvenida('Cami').join('\n\n') },
   ];
   salida.push(`## ${esc.nombre}`, '');
   let link: string | null = null;

@@ -22,21 +22,30 @@ const RIESGO: RegExp[] = [
   /suicid/,
   /\b(matarme|matarse|me quiero matar|quiero matarme|me voy a matar)\b/,
   /quitarme la vida|quitarse la vida|terminar con mi vida|acabar con mi vida|acabar con todo/,
-  /no quiero (seguir )?(vivir|viviendo)|no puedo (seguir|mas)( asi)?$|ganas de morir|quiero morir(me)?|prefiero (estar )?muert|mejor (estaria|estar) muert/,
+  /no quiero (seguir )?(vivir|viviendo)|no puedo (seguir|mas)( asi)?$|ganas de morir(me)?$|ganas de morir(me)? (ya|de verdad|todos los dias)|quiero morir(me)?$|quiero morir(me)? (ya|de verdad)|prefiero (estar )?muert|mejor (estaria|estar) muert/,
   /no vale la pena vivir|no tiene sentido vivir|desaparecer para siempre|quiero desaparecer/,
   /hacerme dano|hacerme algo|me hago dano|autolesi|cortarme|me corto|me estoy cortando/,
   /sobredosis|tomarme (todas )?las pastillas|me tome (todas )?las pastillas/,
-  /\b(me pega|me pego|me golpea|me golpeo|me golpean|me pegan)\b/,
-  /me (quiere|va a) matar|me amenaz/,
+  // Golpes o amenazas de una persona (no "el sol me pega" ni "me amenazó con irse").
+  /\b(pareja|marido|esposo|esposa|pololo|polola|ex|novio|novia|papa|mama|padre|madre|padrastro|hijo|hija|jefe|el|ella)( me| nos) (pega|pego|pegaba|golpea|golpeo|golpeaba|maltrata|maltrato)\b/,
+  /\bme (pega|pego|pegaba|pegan) (mi|el|la|cuando)\b/,
+  /\bme (golpea|golpeo|golpeaba|golpean|golpearon|pegaron|maltrata|maltrato|maltrataba)\b/,
+  /me (quiere|va a|amenazo con|amenaza con) matar|me (amenaza|amenazan|amenazo|amenazaron) de muerte/,
   /violencia (intrafamiliar|de genero|domestica|fisica|sexual|en (la|mi) (pareja|casa))|\bvif\b/,
   /abus(o|aron|o de mi|ando) (sexual|de mi)|me violaron|me abusaron|violacion/,
   /estoy en peligro|tengo miedo de que me (mate|haga)/,
+  // Expresiones chilenas frecuentes (revisión panel-vale, 22 nov 2026).
+  /no doy mas|no aguanto mas|chat[oa] de vivir|\bme mato\b|me voy a tirar|tirarme (al|del|de un|de una|desde) (metro|edificio|puente|balcon|piso)/,
+  /colgarme|ahorcarme|dormir y no despertar|no despertar mas|ser una carga|soy una carga|estarian mejor sin mi|me quiero ir de este mundo|carta de despedida|despedirme de todos/,
+  /me (violo|forzo|obligo a tener relaciones|ahorca|ahorco|empuja|empujo|zamarrea|zamarreo)\b/,
 ];
 
 /** ¿El mensaje tiene palabras de crisis (suicidio, autolesión, violencia)? */
+const EXAGERACION = /\b(me muero|me mato|me quiero morir|quiero morirme|ganas de morir(me)?|muerta|muerto) (de|del|por) (la )?(risa|verguenza|ganas|sueno|calor|frio|hambre|cansancio|pena|nervios|susto|amor|envidia|lata)\b/g;
+
 export function esRiesgo(texto: string | null | undefined): boolean {
-  const t = normalizar(texto);
-  if (!t) return false;
+  const t = normalizar(texto).replace(EXAGERACION, ' ');
+  if (!t.trim()) return false;
   return RIESGO.some((r) => r.test(t));
 }
 
@@ -119,7 +128,8 @@ export function origenReserva(o: OrigenContacto | null | undefined, ahoraMs: num
 }
 
 // Palabras que indican que alguien busca terapia (solo se usan si Vale activa "responder sin anuncio").
-const INTENCION = /\b(terapia|sesion|sesiones|hora|horas|agendar|agenda|consulta|psicolog|valor|precio|cuanto cuesta|cuanto sale|isapre|atiendes|atencion|pareja|online|presencial)\b/;
+// Sin "hora", "consulta" ni "online": "¿a qué hora llegas?" de un familiar no es una consulta.
+const INTENCION = /\b(terapia|psicolog\w*|agendar una (hora|sesion)|valor de la sesion|precio de la sesion|cuanto (cuesta|sale|vale) (la|una) sesion|reembolso (de|en) (la )?isapre)\b/;
 export const tieneIntencion = (t: string | null | undefined) => INTENCION.test(normalizar(t));
 
 // ── ¿Responde el asistente? ──────────────────────────────────────────────────
@@ -152,8 +162,11 @@ export function decidir(p: {
   if (p.modo === 'prueba' && !esPrueba) return { accion: 'nada', motivo: 'modo_prueba' };
   // El riesgo se revisa SIEMPRE primero (aunque la conversación esté en manos de Vale: igual se le avisa).
   if (p.textos.some(esRiesgo)) {
-    if (p.estado === 'riesgo') return { accion: 'nada', motivo: 'ya_en_riesgo' };
-    const chatDeVale = p.estado !== 'activa' || p.pacienteActual || p.noEscribir || (p.nueva && p.valeYaRespondio);
+    // Solo se escribe la contención automática a una consulta que el asistente atiende (desde un anuncio
+    // o el sitio). A familia, amigos, pacientes o chats de Vale no se les escribe nada: solo se le avisa a ella.
+    // En un chat ya marcado con riesgo tampoco se escribe, pero se vuelve a avisar.
+    const chatDeVale = p.estado !== 'activa' || p.pacienteActual || p.noEscribir || (p.nueva && p.valeYaRespondio)
+      || (p.origen.tipo === 'directo' && !(p.responderSinAnuncio && !p.nueva));
     return { accion: 'riesgo', responder: esPrueba || !chatDeVale };
   }
   if (p.estado !== 'activa') {
@@ -244,10 +257,16 @@ export function elegirOpciones(c: Candidata[], tipo: 'individual' | 'pareja', ma
 
 // ── Control de la respuesta de Claude antes de enviarla ──────────────────────
 const MAX_LARGO = 900;
+// Páginas del sitio que el asistente puede enlazar (cualquier otra ruta se considera inventada).
+const PAGINAS_SITIO = [/^\/agenda(\?grupo=(individual|pareja))?$/, /^\/precios$/, /^\/condiciones(#asistente-whatsapp|#privacidad)?$/, /^\/terapia-online$/, /^\/terapia-de-pareja-las-condes$/, /^\/terapia-individual-adultos$/, /^\/sobre-mi$/, /^\/?$/];
 const FRASES_PROHIBIDAS = [
-  /te (propongo|ofrezco) dos horarios/, /diagnostic/, /\bte (va|vas) a (ayudar|sanar|curar|mejorar)/, /\bvas a estar mejor/,
-  /\bgarantiz/, /\bquedan pocas\b/, /\baprovecha\b/, /\bultimos cupos\b/, /\bte recomiendo que (hagas|practiques|intentes)/,
-  /\bpodrias tener (ansiedad|depresion|un trastorno)/, /\bes normal que sientas/, /\btrastorno\b/, /\bmedicamento/,
+  /te (propongo|ofrezco) dos horarios/, /\bte (la )?reservo\b/, /\bes una inversion\b/,
+  /\btu diagnostico\b|\bte diagnostic|\b(podrias|puedes|parece que) (tener|tienes|sufrir|sufres) (ansiedad|depresion|un trastorno|estres|trauma)/,
+  /\bte (va|vas) a (ayudar|sanar|curar|mejorar|hacer bien)/, /\bvas a estar mejor/, /\ben pocas sesiones\b/,
+  /\bgarantiz/, /\bquedan pocas\b/, /\baprovecha\b/, /\bultimos cupos\b/,
+  /\bte (recomiendo|sugiero) que (hagas|practiques|intentes|pruebes|respires)/, /\bdeberias (intentar|probar|hacer|hablar)/, /\brespira (profundo|hondo)/,
+  /\bes normal que sientas/, /\btrastorno\b/, /\bmedicamento/,
+  /\b(min|hrs|aprox)\b/,
 ];
 
 export type Control = { ok: true; texto: string } | { ok: false; motivo: string };
@@ -256,24 +275,42 @@ export type Control = { ok: true; texto: string } | { ok: false; motivo: string 
  * Revisa la respuesta del modelo: largo, enlaces permitidos, montos conocidos, horas ofrecidas de
  * verdad y frases prohibidas. Si no pasa, no se envía (se pasa el chat a Vale con un texto fijo).
  */
-export function controlarRespuesta(texto: string, p: { opciones: OpcionHora[]; linksPermitidos: string[] }): Control {
+export function controlarRespuesta(texto: string, p: { opciones: OpcionHora[]; linksPermitidos: string[]; vence?: { fecha: string; hora: string } | null }): Control {
   let t = String(texto ?? '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#+\s*/gm, '').replace(/[ \t]+\n/g, '\n').trim();
   if (!t) return { ok: false, motivo: 'vacia' };
   if (t.length > MAX_LARGO) return { ok: false, motivo: 'muy_larga' };
   const n = normalizar(t);
   for (const r of FRASES_PROHIBIDAS) if (r.test(n)) return { ok: false, motivo: `frase_prohibida:${r.source.slice(0, 30)}` };
-  const enlaces = t.match(/https?:\/\/[^\s)]+/g) ?? [];
+  // Enlaces: solo páginas conocidas del sitio o el link de pago que devolvió reservar_hora.
+  const enlaces = (t.match(/(https?:\/\/|www\.)[^\s)]+/g) ?? []).map((e) => e.replace(/[.,;:!?]+$/, ''));
   for (const e of enlaces) {
-    const limpio = e.replace(/[.,;:!?]+$/, '');
-    if (!limpio.startsWith(SITIO + '/') && !p.linksPermitidos.includes(limpio)) return { ok: false, motivo: 'enlace_desconocido' };
+    const ruta = e.replace(/^https?:\/\//, '').replace(/^(www\.)?valentinaorellana\.cl/, '');
+    const conocida = /^(www\.)?valentinaorellana\.cl/.test(e.replace(/^https?:\/\//, '')) && PAGINAS_SITIO.some((r) => r.test(ruta));
+    if (!conocida && !p.linksPermitidos.includes(e)) return { ok: false, motivo: 'enlace_desconocido' };
   }
-  const montos = (t.match(/\$\s?\d{1,3}(?:\.\d{3})+|\$\s?\d{4,}/g) ?? []).map((m) => Number(m.replace(/\D/g, '')));
+  // Montos: "$65.000", "65.000", "65 mil" o "$50000" tienen que ser los precios reales.
   const permitidos = new Set<number>([DATOS.precioIndividual, DATOS.precioPareja]);
+  const montos = [
+    ...(t.match(/\$\s?\d{1,3}(?:\.\d{3})+|\$\s?\d{4,}|\b\d{1,3}(?:\.\d{3})+\b/g) ?? []).map((m) => Number(m.replace(/\D/g, ''))),
+    ...(n.match(/\b\d{1,3} mil\b/g) ?? []).map((m) => Number(m.replace(/\D/g, '')) * 1000),
+  ];
   for (const m of montos) if (!permitidos.has(m)) return { ok: false, motivo: 'monto_desconocido' };
-  // Toda hora "HH:MM" que mencione tiene que ser una de las ofrecidas por buscar_horas.
-  const horas = (t.match(/\b([01]?\d|2[0-3]):[0-5]\d\b/g) ?? []).map((h) => h.padStart(5, '0'));
-  const ofrecidas = new Set(p.opciones.map((o) => o.hora));
+  // Horas: "18:00", "18.00" o "a las 6 (de la tarde)" tienen que ser de las ofrecidas por buscar_horas.
+  const ofrecidas = new Set([...p.opciones.map((o) => o.hora), ...(p.vence ? [p.vence.hora] : [])]);
+  const horas = (t.match(/\b([01]?\d|2[0-3])[:.][0-5]\d\b/g) ?? []).map((h) => h.replace('.', ':').padStart(5, '0'))
+    .filter((h) => !/^\d{2}:\d{3}/.test(h));
   for (const h of horas) if (!ofrecidas.has(h)) return { ok: false, motivo: 'hora_no_ofrecida' };
+  const horasSueltas = [...n.matchAll(/\ba las (\d{1,2})(?!\s*horas de anticipacion)(?![:.\d])( de la (manana|tarde|noche))?/g)];
+  for (const m of horasSueltas) {
+    const h = Number(m[1]);
+    const enPunto = [h, h + 12].map((x) => String(x).padStart(2, '0'));
+    if (![...ofrecidas].some((o) => enPunto.includes(o.slice(0, 2)))) return { ok: false, motivo: 'hora_no_ofrecida' };
+  }
+  // Fechas: "26 de noviembre" tiene que ser una de las fechas ofrecidas.
+  const fechasOfrecidas = new Set([...p.opciones.map((o) => o.fecha), ...(p.vence ? [p.vence.fecha] : [])].map((f) => { const [, mm, dd] = f.split('-').map(Number); return `${dd} de ${MESES[mm - 1]}`; }));
+  for (const m of n.matchAll(/\b(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/g)) {
+    if (!fechasOfrecidas.has(`${Number(m[1])} de ${m[2]}`)) return { ok: false, motivo: 'fecha_no_ofrecida' };
+  }
   t = t.replace(/;/g, ',');
   // Mayúscula inicial de cada párrafo (regla de Vale).
   t = t.split('\n').map((l) => l.replace(/^(\s*[¿¡"]?)(\p{Ll})/u, (_m, a: string, b: string) => a + b.toLocaleUpperCase('es-CL'))).join('\n');

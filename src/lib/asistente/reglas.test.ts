@@ -13,7 +13,9 @@ test('riesgo: detecta crisis en distintas formas de escribir', () => {
     'a veces pienso en el suicidio', 'Me quiero matar', 'no quiero seguir viviendo', 'tengo ganas de morir',
     'he pensado en quitarme la vida', 'me corto los brazos', 'mi pareja me pega', 'me golpeó anoche',
     'hay violencia intrafamiliar en mi casa', 'me tomé todas las pastillas', 'quiero desaparecer', 'NO QUIERO VIVIR',
-    'Me abusaron cuando era chica', 'mi ex me amenaza',
+    'Me abusaron cuando era chica', 'mi ex me amenazó de muerte', 'ya no doy más', 'quiero dormir y no despertar',
+    'siento que soy una carga para todos', 'si me deja me mato', 'estoy chata de vivir', 'él me empuja cuando se enoja',
+    'no puedo más así',
   ]) assert.equal(esRiesgo(t), true, t);
 });
 
@@ -22,6 +24,8 @@ test('riesgo: no salta con frases comunes de una consulta', () => {
     'Hola Valentina, vi tu video del rechazo, quiero empezar terapia. ¿Cómo partimos?',
     'mi pareja y yo discutimos mucho', 'me muero de ganas de empezar', 'estoy muerta de cansancio',
     '¿Cuánto vale la sesión?', 'tengo ansiedad en el trabajo', 'el martes a las 19 me acomoda',
+    'jaja me quiero morir de la risa', 'me muero de vergüenza', 'me mato de la risa con tus reels', 'el sol me pega fuerte en la oficina',
+    'mi pareja me amenazó con irse',
   ]) assert.equal(esRiesgo(t), false, t);
 });
 
@@ -105,10 +109,12 @@ test('decidir: Vale tomó el chat → el asistente se calla', () => {
 test('decidir: riesgo va primero; en chats de Vale o pacientes solo se le avisa', () => {
   const r = { ...base, textos: ['no quiero vivir más'] };
   assert.deepEqual(decidir(r), { accion: 'riesgo', responder: true });
-  assert.deepEqual(decidir({ ...r, origen: { tipo: 'directo' } }), { accion: 'riesgo', responder: true }); // un desconocido en crisis sí recibe las líneas
+  // Un número que no llega desde un anuncio ni el sitio (familia, amigos): solo se le avisa a Vale.
+  assert.deepEqual(decidir({ ...r, origen: { tipo: 'directo' } }), { accion: 'riesgo', responder: false });
   assert.deepEqual(decidir({ ...r, pacienteActual: true }), { accion: 'riesgo', responder: false });
   assert.deepEqual(decidir({ ...r, estado: 'vale', nueva: false }), { accion: 'riesgo', responder: false });
-  assert.deepEqual(decidir({ ...r, estado: 'riesgo', nueva: false }), { accion: 'nada', motivo: 'ya_en_riesgo' });
+  // Un chat ya marcado con riesgo: no se escribe, pero se le vuelve a avisar a Vale.
+  assert.deepEqual(decidir({ ...r, estado: 'riesgo', nueva: false }), { accion: 'riesgo', responder: false });
   assert.deepEqual(decidir({ ...r, modo: 'apagado' }), { accion: 'nada', motivo: 'apagado' });
 });
 
@@ -157,6 +163,12 @@ test('hasta 3 opciones, en días distintos primero', () => {
 
 const ops = elegirOpciones([{ fecha: '2026-11-24', hora: '18:00', modalidad: 'online' }], 'individual');
 
+test('control: la fecha y hora hasta la que queda retenida también se pueden decir', () => {
+  const r = controlarRespuesta('Te la dejé guardada hasta el martes 24 de noviembre a las 12:00.', { opciones: ops, linksPermitidos: [], vence: { fecha: '2026-11-24', hora: '12:00' } });
+  assert.equal(r.ok, true);
+  assert.equal(controlarRespuesta('Te la dejé guardada hasta el martes 24 de noviembre a las 12:00.', { opciones: ops, linksPermitidos: [] }).ok, false);
+});
+
 test('control de la respuesta: pasa lo normal, con mayúscula inicial y sin punto y coma', () => {
   const r = controlarRespuesta('tengo el martes 24 de noviembre a las 18:00 online; ¿te acomoda?', { opciones: ops, linksPermitidos: [] });
   assert.deepEqual(r, { ok: true, texto: 'Tengo el martes 24 de noviembre a las 18:00 online, ¿te acomoda?' });
@@ -174,6 +186,18 @@ test('control de la respuesta: bloquea horas inventadas, montos, enlaces y frase
   assert.equal(c('Por lo que cuentas, podrías tener ansiedad generalizada').ok, false);
   assert.equal(c('La terapia te va a ayudar mucho').ok, false);
   assert.equal(c('Aprovecha, quedan pocas horas').ok, false);
+  assert.equal(c('Tengo el jueves 27 de noviembre a las 18:00').ok, false); // fecha no ofrecida
+  assert.equal(c('Tengo el martes 24 de noviembre a las 6 de la tarde').ok, true);
+  assert.equal(c('Tengo el martes a las 11 de la mañana').ok, false);
+  assert.equal(c('Son 35 mil por sesión').ok, false);
+  assert.equal(c('Son 65 mil la individual').ok, true);
+  assert.equal(c('Mira https://www.valentinaorellana.cl/hora/inventado').ok, false);
+  assert.equal(c('Puedes reagendar avisando con 24 horas de anticipación').ok, true);
+  assert.equal(c('Aquí está cómo cuido tus datos: https://www.valentinaorellana.cl/condiciones#asistente-whatsapp').ok, true);
+  assert.equal(c('Te la reservo altiro').ok, false);
+  assert.equal(c('Es una inversión en ti').ok, false);
+  assert.equal(c('No hago diagnósticos por aquí, eso lo vemos en sesión').ok, true);
+  assert.equal(c('Te recomiendo que respires profundo').ok, false);
   assert.equal(c('').ok, false);
   assert.equal(c('x'.repeat(1000)).ok, false);
 });

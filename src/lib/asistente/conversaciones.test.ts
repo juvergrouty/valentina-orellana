@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type Anthropic from '@anthropic-ai/sdk';
 import { turnoClaude, parametrosBase, costoUsd, type Herramientas, type LlamarClaude } from './claude';
-import { textoBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO, promptSistema, contextoTurno, type OpcionHora } from './textos';
-import { controlarRespuesta, decidir, elegirOpciones, esGroseria, esRiesgo, esSpam, normalizar, type OrigenContacto } from './reglas';
+import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO, promptSistema, contextoTurno, type OpcionHora } from './textos';
+import { controlarRespuesta, decidir, elegirOpciones, esGroseria, esRiesgo, esSpam, normalizar, type EstadoConv, type OrigenContacto } from './reglas';
 
 // ── Claude falso ─────────────────────────────────────────────────────────────
 type Paso = { texto?: string; herramienta?: { name: string; input: unknown }; stop?: Anthropic.Beta.BetaStopReason };
@@ -51,30 +51,36 @@ const u = (t: string): Anthropic.Beta.BetaMessageParam => ({ role: 'user', conte
 const a = (t: string): Anthropic.Beta.BetaMessageParam => ({ role: 'assistant', content: t });
 
 // ── 1. Textos fijos ──────────────────────────────────────────────────────────
-test('bienvenida: precio, boleta para Isapre, modalidades y la pregunta por días y horarios', () => {
-  const t = textoBienvenida('Camila');
-  assert.match(t, /^Hola Camila, gracias por escribirme\./);
-  assert.match(t, /mi asistente/);
+test('bienvenida: dos mensajes, saludo y aviso de asistente automático primero, luego lo práctico', () => {
+  const [saludo, practico] = textosBienvenida('Camila');
+  assert.equal(textosBienvenida('Camila').length, 2);
+  assert.match(saludo, /^Hola, Camila\. Gracias por escribirme\./);
+  assert.match(saludo, /mi asistente automático/);
+  assert.match(saludo, /condiciones#asistente-whatsapp/);
+  assert.ok(saludo.length < 250);
+  const t = practico;
   assert.match(t, /\$65\.000/);
   assert.match(t, /\$75\.000/);
   assert.match(t, /boleta/);
   assert.match(t, /Isapre/);
-  assert.match(t, /presencial en Las Condes y online en todo Chile/);
+  assert.match(t, /presencial en Las Condes u online en todo Chile/);
   assert.match(t, /¿Qué días y horarios te acomodan\?/);
+  assert.match(t, /seguro complementario/);
   assert.doesNotMatch(normalizar(t), /te propongo|dos horarios|te reservo/);
-  assert.doesNotMatch(textoBienvenida('', false), /¿Qué días/);
-  assert.match(textoBienvenida(''), /^Hola, gracias/);
+  assert.doesNotMatch(textosBienvenida('', false)[1], /¿Qué días/);
+  assert.match(textosBienvenida('')[0], /^Hola, gracias/);
 });
 
 test('riesgo: contención breve con *4141, 131 y 1455, y que avisa a Valentina', () => {
   const t = textoRiesgo();
-  for (const n of ['*4141', '131', '1455']) assert.ok(t.includes(n), n);
-  assert.match(t, /Valentina/);
+  for (const n of ['*4141', '131', '1455', '133']) assert.ok(t.includes(n), n);
+  assert.match(t, /asistente automático/);
+  assert.doesNotMatch(t, /1455[^.]*(24 horas|todos los días)/); // el 1455 no atiende las 24 horas
   assert.ok(t.length < 600);
 });
 
 test('textos fijos: mayúscula inicial, sin punto y coma, sin guiones de venta', () => {
-  for (const t of [textoBienvenida('Ana'), textoRiesgo(), TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO]) {
+  for (const t of [...textosBienvenida('Ana'), textoRiesgo(), TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO]) {
     assert.ok(!t.includes(';'), t);
     for (const parrafo of t.split('\n').filter(Boolean)) assert.match(parrafo, /^[¿¡]?[A-ZÁÉÍÓÚÑ]/, parrafo);
     assert.doesNotMatch(normalizar(t), /aprovecha|quedan pocas|ultimos cupos|te reservo/);
@@ -83,8 +89,9 @@ test('textos fijos: mayúscula inicial, sin punto y coma, sin guiones de venta',
 
 test('prompt del sistema: reglas de Vale presentes y sin datos variables (caché estable)', () => {
   const p = promptSistema();
-  for (const frase of ['primera persona de Valentina', 'Nunca das consejos', 'Nunca prometes resultados', 'buscar_horas', 'pasar_a_valentina', '24 horas', 'transferencia', 'Isapre', 'Estoril 50']) assert.ok(p.includes(frase), frase);
-  assert.ok(p.includes('No ofrezcas horas antes de saber qué días y horarios le acomodan'));
+  assert.doesNotMatch(p, /psicóloga clínica|sin compromiso|te la reservo"\? dos/);
+  for (const frase of ['psicóloga de adultos y parejas', 'asistente automático', 'plan claro de terapia', 'Si duda por el valor', 'motivo riesgo', 'primera persona de Valentina', 'Nunca das consejos', 'Nunca prometes resultados', 'buscar_horas', 'pasar_a_valentina', '24 horas', 'transferencia', 'Isapre', 'Estoril 50']) assert.ok(p.includes(frase), frase);
+  assert.ok(p.includes('No ofrezcas horas antes de saber qué días u horarios le acomodan'));
   assert.doesNotMatch(p, /\b20\d\d-\d\d-\d\d\b/); // ninguna fecha
   assert.equal(promptSistema(), p);
 });
@@ -114,7 +121,7 @@ test('conversación típica: días → 3 horas reales → elige → link de pago
     { herramienta: { name: 'buscar_horas', input: { tipo: 'individual', modalidad: 'online', dias_semana: [2, 4], hora_desde: '18:00', hora_hasta: null, fecha_desde: null, fecha_hasta: null } } },
     { texto: 'Tengo estas horas online: martes 24 de noviembre a las 18:00, jueves 26 de noviembre a las 19:00 o martes 1 de diciembre a las 18:00. ¿Cuál te acomoda?' },
   ]);
-  const r1 = await turnoClaude({ llamar: t1.llamar, modelo: 'claude-opus-5-5', historial: [u('Hola, vi tu video del rechazo'), a(textoBienvenida('Cami')), u('Individual, online. Martes o jueves después de las 6')], contexto: ctx, herramientas: herramientasFalsas(reg) });
+  const r1 = await turnoClaude({ llamar: t1.llamar, modelo: 'claude-opus-5-5', historial: [u('Hola, vi tu video del rechazo'), a(textosBienvenida('Cami').join('\n')), u('Individual, online. Martes o jueves después de las 6')], contexto: ctx, herramientas: herramientasFalsas(reg) });
   assert.equal(r1.tipo, 'texto');
   assert.deepEqual(reg, ['buscar:individual:online:2,4:18:00']);
   if (r1.tipo !== 'texto') return;
@@ -151,8 +158,31 @@ test('pregunta frecuente sin herramientas: responde texto y pasa el control', as
 test('algo que no sabe → pasa a Valentina y no escribe nada más', async () => {
   const g = guion([{ herramienta: { name: 'pasar_a_valentina', input: { motivo: 'no_se', nota: 'Pregunta si atiende adolescentes' } } }]);
   const r = await turnoClaude({ llamar: g.llamar, modelo: 'claude-opus-5-5', historial: [u('¿Atiendes a mi hijo de 15?')], contexto: ctx, herramientas: herramientasFalsas([]) });
-  assert.deepEqual({ ...r, costoUsd: 0 }, { tipo: 'pasar', motivo: 'no_se', nota: 'Pregunta si atiende adolescentes', costoUsd: 0 });
+  assert.deepEqual({ ...r, costoUsd: 0 }, { tipo: 'pasar', motivo: 'no_se', nota: 'Pregunta si atiende adolescentes', costoUsd: 0, linkReserva: null });
   assert.equal(g.pedidos.length, 1);
+});
+
+test('riesgo indirecto que no capta la lista → Claude lo pasa con motivo riesgo', async () => {
+  const g = guion([{ herramienta: { name: 'pasar_a_valentina', input: { motivo: 'riesgo', nota: 'Señal de riesgo' } } }]);
+  const r = await turnoClaude({ llamar: g.llamar, modelo: 'claude-opus-5-5', historial: [u('últimamente siento que todos estarían más tranquilos si yo no estuviera')], contexto: ctx, herramientas: herramientasFalsas([]) });
+  assert.equal(r.tipo === 'pasar' && r.motivo, 'riesgo');
+});
+
+test('si pasa a Valentina después de dejar la hora retenida, el link no se pierde', async () => {
+  const g = guion([
+    { herramienta: { name: 'reservar_hora', input: { opcion: 2, nombre_completo: 'Ana Pérez', correo: null } } },
+    { herramienta: { name: 'pasar_a_valentina', input: { motivo: 'no_se', nota: 'Pregunta por estacionamiento para silla de ruedas' } } },
+  ]);
+  const r = await turnoClaude({ llamar: g.llamar, modelo: 'claude-opus-5-5', historial: [u('La 2, Ana Pérez. ¿Hay acceso para silla de ruedas?')], contexto: ctx, herramientas: herramientasFalsas([]) });
+  assert.equal(r.tipo, 'pasar');
+  if (r.tipo === 'pasar') assert.match(r.linkReserva ?? '', /\/hora\//);
+});
+
+test('historial vacío o que no termina en la persona → no se llama a Claude', async () => {
+  const g = guion([]);
+  const r = await turnoClaude({ llamar: g.llamar, modelo: 'claude-opus-5-5', historial: [], contexto: ctx, herramientas: herramientasFalsas([]) });
+  assert.equal(r.tipo, 'error');
+  assert.equal(g.pedidos.length, 0);
 });
 
 test('queja → pasa a Valentina', async () => {
@@ -203,7 +233,7 @@ test('herramienta que falla: Claude recibe el error marcado y puede seguir', asy
 
 // ── 3. Casos que nunca llegan a Claude (reglas antes del modelo) ─────────────
 const base = {
-  modo: 'encendido' as const, telefono: '56911111111', telefonoPrueba: '', estado: 'activa' as const, nueva: false,
+  modo: 'encendido' as const, telefono: '56911111111', telefonoPrueba: '', estado: 'activa' as EstadoConv, nueva: false,
   origen: { tipo: 'anuncio' } as OrigenContacto, pacienteActual: false, valeYaRespondio: false, noEscribir: false,
   responderSinAnuncio: false, respuestasDia: 1, respuestasTotal: 1,
 };
@@ -219,6 +249,8 @@ test('batería: qué pasa con cada tipo de mensaje', () => {
     { texto: 'mi marido me pega cuando toma', esperado: 'riesgo' },
     { texto: 'Hola Vale, ¿nos vemos el jueves como siempre?', esperado: 'ignorar', extra: { pacienteActual: true } },
     { texto: 'Hola Vale, ¿cómo estás?', esperado: 'ignorar', extra: { origen: { tipo: 'directo' }, nueva: true } },
+    { texto: 'jaja me quiero morir de la risa con tu reel', esperado: 'responder' },
+    { texto: 'ya no doy más, estoy chata de vivir', esperado: 'riesgo' },
     { texto: 'Gana dinero con bitcoin desde casa, escríbeme https://t.me/xx', esperado: 'ignorar', extra: { origen: { tipo: 'directo' }, nueva: true } },
     { texto: 'oye, ¿al final cuándo me atiendes?', esperado: 'nada', extra: { estado: 'vale' } },
   ];

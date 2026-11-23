@@ -19,7 +19,7 @@ export type EntradaBuscar = {
   dias_semana: number[]; hora_desde: string | null; hora_hasta: string | null; fecha_desde: string | null; fecha_hasta: string | null;
 };
 export type EntradaReservar = { opcion: number; nombre_completo: string; correo: string | null };
-export type MotivoPaso = 'no_se' | 'queja' | 'paciente_actual' | 'pide_hablar_con_valentina' | 'tema_delicado' | 'sin_horas' | 'otro';
+export type MotivoPaso = 'riesgo' | 'no_se' | 'queja' | 'paciente_actual' | 'pide_hablar_con_valentina' | 'tema_delicado' | 'sin_horas' | 'descuento' | 'otro';
 export type EntradaPasar = { motivo: MotivoPaso; nota: string };
 
 export interface Herramientas {
@@ -29,7 +29,7 @@ export interface Herramientas {
 
 export type ResultadoTurno =
   | { tipo: 'texto'; texto: string; costoUsd: number; linkReserva: string | null }
-  | { tipo: 'pasar'; motivo: MotivoPaso; nota: string; costoUsd: number }
+  | { tipo: 'pasar'; motivo: MotivoPaso; nota: string; costoUsd: number; linkReserva: string | null }
   | { tipo: 'error'; motivo: string; costoUsd: number };
 
 // USD por millón de tokens (skill claude-api, tabla del 6 oct 2026). Escritura de caché de 1 h = 2× entrada.
@@ -82,14 +82,14 @@ const HERRAMIENTAS: Anthropic.Beta.BetaTool[] = [
   },
   {
     name: 'pasar_a_valentina',
-    description: 'Le pasa la conversación a Valentina y el asistente deja de responder en este chat. Úsala ante algo que no sabes, una queja, una paciente actual con un tema personal, alguien que pide hablar con ella o un tema delicado.',
+    description: 'Le pasa la conversación a Valentina y el asistente deja de responder en este chat. Úsala ante una señal de riesgo (motivo riesgo, siempre primero), algo que no sabes, una queja, alguien que ya es paciente con un tema personal, alguien que pide hablar con ella, un pedido de descuento o un tema delicado. No escribas texto junto con esta herramienta.',
     strict: true,
     input_schema: {
       type: 'object',
       additionalProperties: false,
       required: ['motivo', 'nota'],
       properties: {
-        motivo: { type: 'string', enum: ['no_se', 'queja', 'paciente_actual', 'pide_hablar_con_valentina', 'tema_delicado', 'sin_horas', 'otro'] },
+        motivo: { type: 'string', enum: ['riesgo', 'no_se', 'queja', 'paciente_actual', 'pide_hablar_con_valentina', 'tema_delicado', 'sin_horas', 'descuento', 'otro'] },
         nota: { type: 'string', description: 'Una frase para Valentina sobre qué necesita la persona, SIN detalles personales ni de salud (ej. "Pregunta si atiende adolescentes").' },
       },
     },
@@ -123,6 +123,7 @@ export async function turnoClaude(p: {
   llamar: LlamarClaude; modelo: Modelo; historial: Anthropic.Beta.BetaMessageParam[]; contexto: string; herramientas: Herramientas;
 }): Promise<ResultadoTurno> {
   const base = parametrosBase(p.modelo);
+  if (!p.historial.length || p.historial[p.historial.length - 1].role !== 'user') return { tipo: 'error', motivo: 'sin_historial', costoUsd: 0 };
   const mensajes: Anthropic.Beta.BetaMessageParam[] = [...p.historial, { role: 'system', content: p.contexto }];
   let costo = 0;
   let linkReserva: string | null = null;
@@ -136,7 +137,7 @@ export async function turnoClaude(p: {
       return { tipo: 'error', motivo, costoUsd: costo };
     }
     costo += costoUsd(p.modelo, r.usage);
-    if (r.stop_reason === 'refusal') return { tipo: 'pasar', motivo: 'otro', nota: 'El modelo no quiso responder este mensaje.', costoUsd: costo };
+    if (r.stop_reason === 'refusal') return { tipo: 'pasar', motivo: 'otro', nota: 'El asistente no supo cómo responder este mensaje.', costoUsd: costo, linkReserva };
     if (r.stop_reason === 'max_tokens') return { tipo: 'error', motivo: 'max_tokens', costoUsd: costo };
     const usos = r.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
     if (r.stop_reason !== 'tool_use' || !usos.length) {
@@ -146,7 +147,7 @@ export async function turnoClaude(p: {
     const paso = usos.find((u) => u.name === 'pasar_a_valentina');
     if (paso) {
       const e = paso.input as Partial<EntradaPasar>;
-      return { tipo: 'pasar', motivo: (e.motivo ?? 'otro') as MotivoPaso, nota: String(e.nota ?? '').slice(0, 200), costoUsd: costo };
+      return { tipo: 'pasar', motivo: (e.motivo ?? 'otro') as MotivoPaso, nota: String(e.nota ?? '').replace(/[.\s]+$/, '').slice(0, 200), costoUsd: costo, linkReserva };
     }
     mensajes.push({ role: 'assistant', content: r.content as Anthropic.Beta.BetaContentBlockParam[] });
     const resultados: Anthropic.Beta.BetaToolResultBlockParam[] = [];

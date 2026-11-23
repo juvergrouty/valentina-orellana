@@ -41,6 +41,7 @@ create table if not exists public.asistente_conversaciones (
   aviso_visto           boolean not null default true,
   -- Candado para no responder dos veces cuando llegan varios mensajes seguidos.
   procesando_hasta      timestamptz,
+  procesando_token      text,  -- de quien tiene el candado (solo el dueno lo suelta)
   costo_usd             numeric(10,5) not null default 0,
   ultimo_entrante_at    timestamptz,
   ultima_respuesta_at   timestamptz,

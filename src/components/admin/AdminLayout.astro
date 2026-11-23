@@ -896,12 +896,13 @@ input[type="radio"]    { width: auto; accent-color: #4f5ce8; }
           {chatsAsistente.map((c) => (
             <li style="margin:0.25rem 0;">
               {c.nombre || `+${c.telefono}`} · {c.motivo || 'Pasó a ti'}{' '}
-              <a href={`https://wa.me/${c.telefono}`} target="_blank" rel="noopener" style="color:#fff;text-decoration:underline;">Abrir el chat</a>{' '}
+              <a href={`https://wa.me/${c.telefono}`} target="_blank" rel="noopener" style="color:#fff;text-decoration:underline;display:inline-block;padding:0.6rem 0.25rem;">Abrir el chat</a>{' '}
+              <a href={`/admin/asistente?c=${c.id}#conversacion`} style="color:#fff;text-decoration:underline;display:inline-block;padding:0.6rem 0.25rem;">Ver en el panel</a>{' '}
               <form method="POST" action="/api/admin/asistente" style="display:inline;">
                 <input type="hidden" name="accion" value="visto" />
                 <input type="hidden" name="id" value={c.id} />
                 <input type="hidden" name="redirect" value={urlVuelta} />
-                <button type="submit" style="background:none;color:#fff;border:1px solid rgba(255,255,255,.6);border-radius:4px;padding:0.15rem 0.5rem;font-size:0.78rem;cursor:pointer;">Ya lo vi</button>
+                <button type="submit" style="background:none;color:#fff;border:1px solid rgba(255,255,255,.6);border-radius:4px;padding:0.5rem 0.9rem;min-height:44px;font-size:0.9rem;cursor:pointer;">Ya lo vi</button>
               </form>
             </li>
           ))}

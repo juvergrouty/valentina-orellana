@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { secreto } from '../../lib/secretos';
 import { getWhatsappConfig } from '../../lib/whatsapp';
 import { leerAjustes, type Ajustes } from '../../lib/asistente/motor';
-import { textoBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO } from '../../lib/asistente/textos';
+import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO } from '../../lib/asistente/textos';
 import { hayCreadorHoraConLink } from '../../lib/asistente/horaConLink';
 import type { OrigenContacto } from '../../lib/asistente/reglas';
 
@@ -71,7 +71,7 @@ const ok = Astro.url.searchParams.get('ok');
 const error = Astro.url.searchParams.get('error');
 const fecha = (iso: string | null) => iso ? new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 const clp = (n: number) => '$' + Math.round(n).toLocaleString('es-CL').replace(/,/g, '.');
-const ESTADO: Record<string, string> = { activa: 'Responde el asistente', vale: 'La sigues tú', riesgo: 'Riesgo: la sigues tú', pausada: 'Pasó a ti', ignorada: 'No es consulta' };
+const ESTADO: Record<string, string> = { activa: 'Responde el asistente', vale: 'Lo sigues tú', riesgo: 'Riesgo: síguelo tú', pausada: 'Te toca a ti', ignorada: 'No es consulta' };
 const MOTIVO_IGNORADA: Record<string, string> = { paciente_actual: 'Paciente actual', sin_anuncio: 'No llegó desde un anuncio ni el sitio', spam: 'Publicidad o spam', no_escribir: 'Marcada «No escribir»', chat_de_vale: 'Ya le habías escrito tú' };
 const ORIGEN = (o: OrigenContacto | null) => !o ? '—' : o.tipo === 'anuncio' ? `Anuncio${o.palabra_clave ? ` «${o.palabra_clave}»` : ''}` : o.tipo === 'codigo' ? `Sitio (${o.codigo ?? 'código'})` : o.tipo === 'mensaje_anuncio' ? `Mensaje del anuncio «${o.palabra_clave}»` : 'Directo';
 const MODOS = [
@@ -91,7 +91,7 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
 <AdminLayout title="Asistente de WhatsApp" current="/admin/asistente">
   <div class="p-6 max-w-5xl text-sm">
     <h1 class="text-xl font-semibold mb-1">Asistente de WhatsApp</h1>
-    <p class="text-gray-600 mb-4">Responde en menos de un minuto, a cualquier hora, a las personas que te escriben desde un anuncio o desde tu sitio. Les cuenta los valores, la boleta para la Isapre y las modalidades, les pregunta qué días y horarios les acomodan y les ofrece hasta tres horas de tu agenda real, con el link de pago de esa hora. Nunca da consejos ni diagnósticos. Si alguien escribe palabras de riesgo, responde con las líneas de ayuda, te avisa al tiro por correo y deja de escribir en ese chat. Cuando tú escribes en un chat desde WhatsApp Business, el asistente se calla en ese chat.</p>
+    <p class="text-gray-600 mb-4">Responde en menos de un minuto a quienes te escriben desde un anuncio o tu sitio: les pregunta qué días les acomodan, les ofrece horas reales de tu agenda y les deja el link de pago. Si hay riesgo o algo que no sabe, se calla y te avisa arriba y por correo. Si tú escribes en un chat desde WhatsApp Business, el asistente se calla en ese chat.</p>
 
     {ok && <p class="mb-4 p-3 rounded bg-green-50 text-green-800">{ok}</p>}
     {error && <p class="mb-4 p-3 rounded bg-red-50 text-red-800">{error}</p>}
@@ -104,8 +104,8 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
         <li>{listo ? '✅' : '⬜'} Actualización 0029 de la base de datos aplicada.</li>
         <li>{wa ? '✅' : '⬜'} WhatsApp Business conectado (en <a class="underline" href="/admin/whatsapp-conectar">Conectar WhatsApp</a>).</li>
         <li>{hayClave ? '✅' : '⬜'} Clave de Claude en el servidor.</li>
-        <li>{ultimoEntrante ? '✅' : '⬜'} Llegan los mensajes de WhatsApp al sitio{ultimoEntrante ? ` (último: ${fecha(ultimoEntrante)})` : ': para eso la app de Meta tiene que estar publicada (pasos en el resumen que te dejé).'}</li>
-        <li>{hayCreadorHoraConLink() ? '✅ Deja la hora retenida con su link de pago.' : '⬜ El link de pago de una sola hora aún no está unido: mientras tanto el asistente manda el link de tu agenda con la hora elegida.'}</li>
+        <li>{ultimoEntrante ? '✅' : '⬜'} Llegan los mensajes de WhatsApp al sitio{ultimoEntrante ? ` (último: ${fecha(ultimoEntrante)})` : ': para eso la app de Meta tiene que estar publicada (pasos más abajo, en «Pasos en Meta»).'}</li>
+        <li>{hayCreadorHoraConLink() ? '✅ Deja la hora guardada con su link de pago.' : '⬜ Todavía no se puede dejar una hora guardada con su link de pago. Mientras tanto, el asistente manda el link de tu agenda con la hora elegida.'}</li>
       </ul>
     </section>
 
@@ -192,7 +192,7 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
             <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="devolver" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-3 py-1 rounded border">Devolver al asistente</button></form>
           )}
           <a class="px-3 py-1 rounded border" href={`https://wa.me/${conv.telefono}`} target="_blank" rel="noopener">Abrir en WhatsApp</a>
-          <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-3 py-1 rounded border text-red-700">Borrar los textos</button></form>
+          <form method="POST" action="/api/admin/asistente" onsubmit="return confirm('¿Borrar los textos de este chat? No se puede deshacer.')"><input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-3 py-1 rounded border text-red-700">Borrar los textos</button></form>
         </div>
       </section>
     )}
@@ -219,11 +219,25 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
       </section>
     )}
 
+    <details class="mb-6 p-4 border rounded bg-white" open={!ultimoEntrante}>
+      <summary class="font-semibold cursor-pointer">Pasos en Meta para que lleguen los mensajes</summary>
+      <p class="text-gray-600 my-2">Hoy la app «psicologa» de Meta está sin publicar (en modo de desarrollo), y así Meta no le manda al sitio los mensajes reales. Publicarla no debería pedir la verificación del negocio, porque la app solo la usa tu propio negocio. Los haces tú, en este orden:</p>
+      <ol class="list-decimal pl-5 space-y-1">
+        <li>Entra a developers.facebook.com con tu cuenta de Facebook (la misma de Meta Business) y abre la app «psicologa».</li>
+        <li>En Configuración de la app → Básica, revisa que estén: la URL de la política de privacidad (https://www.valentinaorellana.cl/condiciones), la URL para eliminar datos (la misma página), el ícono y la categoría. Guarda.</li>
+        <li>Arriba, cambia el modo de «Desarrollo» a «Activo» (Publicar). Si Meta te pide verificación del negocio o una revisión de la app para eso, detente y avísame: entonces usamos el plan B.</li>
+        <li>En WhatsApp → Configuración, revisa que el webhook apunte a https://www.valentinaorellana.cl/api/webhooks/whatsapp con los campos «messages» y «smb_message_echoes».</li>
+        <li>Desde otro celular (que no tenga rol en la app), escribe a tu WhatsApp de la consulta. En este panel, el punto «Llegan los mensajes de WhatsApp al sitio» tiene que quedar con ✅.</li>
+        <li>Guarda tu teléfono de prueba arriba, elige «Modo prueba» y conversa con el asistente. Si todo te gusta, elige «Encendido».</li>
+      </ol>
+      <p class="text-gray-600 mt-2">Plan B, si Meta exige verificación: conectar tu número a través de un proveedor oficial de Meta que admite coexistencia (por ejemplo Kapso, desde unos US$25 al mes), sin publicar tu app.</p>
+    </details>
+
     <section class="mb-6 p-4 border rounded bg-white">
       <h2 class="font-semibold mb-2">Lo que responde siempre igual</h2>
       <p class="text-gray-600 mb-3">El resto lo escribe Claude con tus reglas: cercano, corto, sin consejos ni promesas, y solo con horas reales de tu agenda.</p>
       {[
-        { t: 'Primera respuesta', x: textoBienvenida('María') },
+        { t: 'Primera respuesta (dos mensajes)', x: textosBienvenida('María').join('\n\n— — —\n\n') },
         { t: 'Palabras de riesgo', x: textoRiesgo() },
         { t: 'Cuando el chat pasa a ti', x: TEXTO_PASO_A_VALE },
         { t: 'Audios o archivos', x: TEXTO_NO_ENTIENDO_ADJUNTO },
