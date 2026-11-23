@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { supabase } from '../../../lib/supabase';
 import { rutaInterna } from '../../../lib/rutaInterna';
 import { logInfo } from '../../../lib/logger';
-import { modoValido, modeloValido } from '../../../lib/asistente/reglas';
+import { modoValido, motorValido } from '../../../lib/asistente/reglas';
 import { normalizarTelefono } from '../../../lib/seguimientos/reglas';
 
 export const prerender = false;
@@ -42,7 +42,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       return volver('Teléfono de prueba guardado.');
     }
     case 'modelo': {
-      const m = modeloValido(String(form.get('modelo') ?? ''));
+      const m = motorValido(String(form.get('modelo') ?? ''));
       const { error } = await guardar('asistente_modelo', m);
       if (error) return volver('No se pudo guardar.', false);
       await logInfo('asistente/modelo', `Modelo del asistente: ${m}`);

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   esRiesgo, esSpam, esGroseria, palabraClaveAnuncio, leerOrigen, origenReserva, decidir, primerMensajeTraeAlgoMas,
   fechasCandidatas, horaEnFranja, elegirOpciones, fechaTexto, controlarRespuesta, diasRetencion, modoValido, modeloValido,
-  historialPara, tieneIntencion, TOPE_DIA, TOPE_TOTAL, type OrigenContacto,
+  historialPara, tieneIntencion, tipoRiesgo, FRASES_RIESGO_LEGIBLES, fechasEnTexto, respuestaSinIA, motorValido, TOPE_DIA, TOPE_TOTAL, type OrigenContacto,
 } from './reglas';
 import { calcularCanal } from '../origen';
 
@@ -25,8 +25,19 @@ test('riesgo: no salta con frases comunes de una consulta', () => {
     'mi pareja y yo discutimos mucho', 'me muero de ganas de empezar', 'estoy muerta de cansancio',
     '¿Cuánto vale la sesión?', 'tengo ansiedad en el trabajo', 'el martes a las 19 me acomoda',
     'jaja me quiero morir de la risa', 'me muero de vergüenza', 'me mato de la risa con tus reels', 'el sol me pega fuerte en la oficina',
-    'mi pareja me amenazó con irse',
+    'mi pareja me amenazó con irse', 'estoy que me mato estudiando', 'no doy más de cansancio', 'no doy más con mi pareja',
+    'me voy a tirar a la piscina', 'me corto el pelo mañana', 'mi hijo me pega cuando juega',
   ]) assert.equal(esRiesgo(t), false, t);
+});
+
+test('riesgo: distingue hacerse daño de violencia, y permite marcarlo al guardar', () => {
+  assert.equal(tipoRiesgo('no quiero seguir viviendo'), 'suicidio');
+  assert.equal(tipoRiesgo('mi marido me pega'), 'violencia');
+  assert.equal(tipoRiesgo('me quiero matar porque mi ex me pega'), 'suicidio');
+  assert.equal(tipoRiesgo('hola'), null);
+  const d = decidir({ ...base, textos: [''], riesgoMarcado: 'violencia' });
+  assert.deepEqual(d, { accion: 'riesgo', responder: true, tipo: 'violencia' });
+  assert.ok(FRASES_RIESGO_LEGIBLES.suicidio.length > 5 && FRASES_RIESGO_LEGIBLES.violencia.length > 3);
 });
 
 test('spam y groserías', () => {
@@ -97,6 +108,7 @@ test('decidir: "responder sin anuncio" solo con intención de terapia', () => {
   assert.deepEqual(decidir({ ...sin, textos: ['Hola, ¿cuánto vale una sesión?'] }), { accion: 'responder' });
   assert.deepEqual(decidir({ ...sin, textos: ['hola, ¿vamos el sábado al asado?'] }), { accion: 'ignorar', motivo: 'sin_anuncio' });
   assert.equal(tieneIntencion('busco terapia de pareja'), true);
+  assert.equal(tieneIntencion('¿cómo te fue en la terapia?'), false);
 });
 
 test('decidir: Vale tomó el chat → el asistente se calla', () => {
@@ -108,13 +120,13 @@ test('decidir: Vale tomó el chat → el asistente se calla', () => {
 
 test('decidir: riesgo va primero; en chats de Vale o pacientes solo se le avisa', () => {
   const r = { ...base, textos: ['no quiero vivir más'] };
-  assert.deepEqual(decidir(r), { accion: 'riesgo', responder: true });
+  assert.deepEqual(decidir(r), { accion: 'riesgo', responder: true, tipo: 'suicidio' });
   // Un número que no llega desde un anuncio ni el sitio (familia, amigos): solo se le avisa a Vale.
-  assert.deepEqual(decidir({ ...r, origen: { tipo: 'directo' } }), { accion: 'riesgo', responder: false });
-  assert.deepEqual(decidir({ ...r, pacienteActual: true }), { accion: 'riesgo', responder: false });
-  assert.deepEqual(decidir({ ...r, estado: 'vale', nueva: false }), { accion: 'riesgo', responder: false });
+  assert.deepEqual(decidir({ ...r, origen: { tipo: 'directo' } }), { accion: 'riesgo', responder: false, tipo: 'suicidio' });
+  assert.deepEqual(decidir({ ...r, pacienteActual: true }), { accion: 'riesgo', responder: false, tipo: 'suicidio' });
+  assert.deepEqual(decidir({ ...r, estado: 'vale', nueva: false }), { accion: 'riesgo', responder: false, tipo: 'suicidio' });
   // Un chat ya marcado con riesgo: no se escribe, pero se le vuelve a avisar a Vale.
-  assert.deepEqual(decidir({ ...r, estado: 'riesgo', nueva: false }), { accion: 'riesgo', responder: false });
+  assert.deepEqual(decidir({ ...r, estado: 'riesgo', nueva: false }), { accion: 'riesgo', responder: false, tipo: 'suicidio' });
   assert.deepEqual(decidir({ ...r, modo: 'apagado' }), { accion: 'nada', motivo: 'apagado' });
 });
 
@@ -189,6 +201,7 @@ test('control de la respuesta: bloquea horas inventadas, montos, enlaces y frase
   assert.equal(c('Tengo el jueves 27 de noviembre a las 18:00').ok, false); // fecha no ofrecida
   assert.equal(c('Tengo el martes 24 de noviembre a las 6 de la tarde').ok, true);
   assert.equal(c('Tengo el martes a las 11 de la mañana').ok, false);
+  assert.equal(c('Tengo el martes 24 de noviembre a las 6 de la mañana').ok, false); // se ofreció 18:00, no 06:00
   assert.equal(c('Son 35 mil por sesión').ok, false);
   assert.equal(c('Son 65 mil la individual').ok, true);
   assert.equal(c('Mira https://www.valentinaorellana.cl/hora/inventado').ok, false);
@@ -202,6 +215,24 @@ test('control de la respuesta: bloquea horas inventadas, montos, enlaces y frase
   assert.equal(c('x'.repeat(1000)).ok, false);
 });
 
+test('control: puede repetir una fecha que dijo la persona', () => {
+  const dichas = fechasEnTexto(['¿tienes algo el 3 de diciembre?']);
+  assert.deepEqual(dichas, ['3 de diciembre']);
+  assert.equal(controlarRespuesta('Busqué el 3 de diciembre y no tengo horas ese día. ¿Te sirve otro día?', { opciones: [], linksPermitidos: [], fechasDichas: dichas }).ok, true);
+  assert.equal(controlarRespuesta('Busqué el 4 de diciembre y no tengo horas.', { opciones: [], linksPermitidos: [], fechasDichas: dichas }).ok, false);
+});
+
+test('modo sin IA: preguntas frecuentes con textos fijos; lo demás pasa a Vale con el link de la agenda', () => {
+  assert.equal(respuestaSinIA('¿Me sirve para la Isapre?').pasarAVale, false);
+  assert.match(respuestaSinIA('¿Dónde queda?').texto, /Estoril 50/);
+  assert.match(respuestaSinIA('¿Cuánto cuesta?').texto, /\$65\.000/);
+  const otro = respuestaSinIA('El martes en la tarde me acomoda');
+  assert.equal(otro.pasarAVale, true);
+  assert.match(otro.texto, /\/agenda$/);
+  assert.equal(motorValido('sin_ia'), 'sin_ia');
+  assert.equal(motorValido('cualquiera'), 'claude-opus-5-5');
+});
+
 test('ajustes con valores inválidos vuelven a lo seguro', () => {
   assert.equal(modoValido('encendido'), 'encendido');
   assert.equal(modoValido('sí'), 'apagado');
@@ -209,6 +240,7 @@ test('ajustes con valores inválidos vuelven a lo seguro', () => {
   assert.equal(modeloValido('claude-haiku-5-5'), 'claude-haiku-5-5');
   assert.equal(diasRetencion('3'), 3);
   assert.equal(diasRetencion('999'), 7);
+  assert.equal(diasRetencion('20'), 7); // la política de privacidad dice máximo 7 días
 });
 
 test('historial para Claude: junta mensajes seguidos, empieza por la persona y omite a Vale', () => {

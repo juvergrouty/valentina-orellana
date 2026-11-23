@@ -25,12 +25,14 @@ export type EntradaPasar = { motivo: MotivoPaso; nota: string };
 export interface Herramientas {
   buscarHoras(e: EntradaBuscar): Promise<{ opciones: OpcionHora[] } | { error: string }>;
   reservarHora(e: EntradaReservar): Promise<{ ok: true; url: string; venceTexto: string; resumen: string } | { ok: false; error: string }>;
+  /** La persona contó detalles de salud: lo que escribió en este turno no queda guardado (Ley 21.719). */
+  noGuardarDetalleDeSalud(): Promise<void>;
 }
 
 export type ResultadoTurno =
   | { tipo: 'texto'; texto: string; costoUsd: number; linkReserva: string | null }
   | { tipo: 'pasar'; motivo: MotivoPaso; nota: string; costoUsd: number; linkReserva: string | null }
-  | { tipo: 'error'; motivo: string; costoUsd: number };
+  | { tipo: 'error'; motivo: string; costoUsd: number; linkReserva?: string | null };
 
 // USD por millón de tokens (skill claude-api, tabla del 6 oct 2026). Escritura de caché de 1 h = 2× entrada.
 const TARIFA: Record<Modelo, { e: number; s: number; cl: number }> = {
@@ -79,6 +81,12 @@ const HERRAMIENTAS: Anthropic.Beta.BetaTool[] = [
         correo: { type: ['string', 'null'], description: 'Correo, solo si la persona lo dio. Si no, null.' },
       },
     },
+  },
+  {
+    name: 'no_guardar_detalle_de_salud',
+    description: 'Úsala cuando la persona cuente síntomas, diagnósticos o detalles de salud o de lo que le pasa: su mensaje no queda guardado. Después igual respondes con tu texto.',
+    strict: true,
+    input_schema: { type: 'object', additionalProperties: false, required: [], properties: {} },
   },
   {
     name: 'pasar_a_valentina',
@@ -134,15 +142,15 @@ export async function turnoClaude(p: {
     } catch (e) {
       const motivo = e instanceof Anthropic.RateLimitError ? 'limite_api'
         : e instanceof Anthropic.APIError ? `api_${e.status ?? 'error'}` : 'conexion';
-      return { tipo: 'error', motivo, costoUsd: costo };
+      return { tipo: 'error', motivo, costoUsd: costo, linkReserva };
     }
     costo += costoUsd(p.modelo, r.usage);
     if (r.stop_reason === 'refusal') return { tipo: 'pasar', motivo: 'otro', nota: 'El asistente no supo cómo responder este mensaje.', costoUsd: costo, linkReserva };
-    if (r.stop_reason === 'max_tokens') return { tipo: 'error', motivo: 'max_tokens', costoUsd: costo };
+    if (r.stop_reason === 'max_tokens') return { tipo: 'error', motivo: 'max_tokens', costoUsd: costo, linkReserva };
     const usos = r.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
     if (r.stop_reason !== 'tool_use' || !usos.length) {
       const texto = textoFinal(r);
-      return texto ? { tipo: 'texto', texto, costoUsd: costo, linkReserva } : { tipo: 'error', motivo: 'sin_texto', costoUsd: costo };
+      return texto ? { tipo: 'texto', texto, costoUsd: costo, linkReserva } : { tipo: 'error', motivo: 'sin_texto', costoUsd: costo, linkReserva };
     }
     const paso = usos.find((u) => u.name === 'pasar_a_valentina');
     if (paso) {
@@ -156,6 +164,7 @@ export async function turnoClaude(p: {
       let error = false;
       try {
         if (u.name === 'buscar_horas') contenido = await p.herramientas.buscarHoras(u.input as EntradaBuscar);
+        else if (u.name === 'no_guardar_detalle_de_salud') { await p.herramientas.noGuardarDetalleDeSalud(); contenido = { ok: true, nota: 'No quedó guardado. Responde con tu texto.' }; }
         else if (u.name === 'reservar_hora') {
           const res = await p.herramientas.reservarHora(u.input as EntradaReservar);
           if (res.ok) linkReserva = res.url;
@@ -169,7 +178,7 @@ export async function turnoClaude(p: {
     }
     mensajes.push({ role: 'user', content: resultados });
   }
-  return { tipo: 'error', motivo: 'demasiadas_rondas', costoUsd: costo };
+  return { tipo: 'error', motivo: 'demasiadas_rondas', costoUsd: costo, linkReserva };
 }
 
 /** Cliente real (en el servidor). Tiempo máximo 30 s por llamada y un reintento. */

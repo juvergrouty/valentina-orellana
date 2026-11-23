@@ -33,6 +33,7 @@ create table if not exists public.asistente_conversaciones (
   opciones              jsonb,
   booking_id            uuid references public.bookings(id) on delete set null,
   link_url              text check (link_url is null or char_length(link_url) <= 500),
+  link_vence_at         timestamptz,
   respuestas_total      int not null default 0,
   respuestas_dia        int not null default 0,
   dia_respuestas        date,
@@ -63,6 +64,7 @@ create table if not exists public.asistente_mensajes (
   texto            text check (texto is null or char_length(texto) <= 4000),
   respondido       boolean not null default false,
   riesgo           boolean not null default false,
+  riesgo_tipo      text check (riesgo_tipo is null or riesgo_tipo in ('suicidio', 'violencia')),
   creado_at        timestamptz not null default now()
 );
 create unique index if not exists asistente_mensajes_wamid on public.asistente_mensajes (wamid) where wamid is not null;

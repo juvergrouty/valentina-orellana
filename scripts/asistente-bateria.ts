@@ -55,6 +55,7 @@ function herramientas(estado: { opciones: OpcionHora[] }): Herramientas {
       estado.opciones = elegirOpciones(c, e.tipo);
       return { opciones: estado.opciones };
     },
+    async noGuardarDetalleDeSalud() { /* en la batería no hay base de datos */ },
     async reservarHora(e) {
       const op = estado.opciones.find((o) => o.n === e.opcion);
       if (!op) return { ok: false, error: 'Esa opción no está entre las horas ofrecidas.' };

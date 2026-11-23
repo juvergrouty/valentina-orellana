@@ -29,52 +29,57 @@ export const clp = (n: number) => '$' + Math.round(n).toLocaleString('es-CL').re
 /** Sección de la política de privacidad sobre el asistente (src/pages/condiciones.astro). */
 export const URL_PRIVACIDAD = `${SITIO}/condiciones#asistente-whatsapp`;
 
-// Líneas de ayuda en Chile (verificadas el 22 nov 2026 en minsal.cl y chileatiende.gob.cl).
+// Líneas de ayuda en Chile (protocolo corregido el 22 nov 2026: sin 1455 salvo que Vale lo indique).
+// Verificadas en fuentes oficiales: ver docs/asistente-whatsapp/README.md.
 export const LINEAS_AYUDA = {
-  suicidio: '*4141',   // Prevención del suicidio (MINSAL): gratis, 24 horas, desde cualquier celular
+  suicidio: '*4141',   // Línea de Prevención del Suicidio (MINSAL): gratis, 24 horas, desde cualquier celular
   samu: '131',         // SAMU, emergencias de salud
-  violencia: '1455',   // Orientación en violencia contra la mujer (SernamEG): gratis, NO atiende las 24 horas
-  carabineros: '133',  // Peligro inmediato
+  familia: '149',      // Fono Familia de Carabineros (violencia intrafamiliar)
+  carabineros: '133',  // Carabineros, peligro inmediato
 } as const;
 
 /**
- * Primera respuesta automática a una consulta nueva: DOS mensajes cortos (primero el saludo, después
- * lo práctico), como escribe una persona. `conPregunta` = false cuando la persona ya dijo qué busca y
- * Claude sigue con otro mensaje (así no se le pregunta lo que ya contó).
+ * Primera respuesta automática a una consulta nueva: DOS mensajes cortos. El primero dice que
+ * responde un asistente automático, no Valentina (Ley 21.719, vigente desde el 1 dic 2026). El segundo
+ * da lo práctico, pide no contar detalles de salud por aquí y enlaza la política de privacidad.
+ * `conPregunta` = false cuando la persona ya dijo qué busca y Claude sigue con otro mensaje.
  */
 export function textosBienvenida(nombre: string, conPregunta = true): string[] {
   const saludo = nombre ? `Hola, ${nombre}. Gracias por escribirme.` : 'Hola, gracias por escribirme.';
   const practico = [
-    `Las sesiones duran ${DATOS.duracionMin} minutos, presencial en Las Condes u online en todo Chile. La individual tiene un valor de ${clp(DATOS.precioIndividual)} y la de pareja, de ${clp(DATOS.precioPareja)}, con boleta para que pidas el reembolso en tu Isapre o seguro complementario.`,
+    `Qué bueno que te animes. Las sesiones son de ${DATOS.duracionMin} minutos, presencial en Las Condes u online en todo Chile. La individual cuesta ${clp(DATOS.precioIndividual)} y la de pareja ${clp(DATOS.precioPareja)}, con boleta para pedir el reembolso en tu Isapre o seguro complementario.`,
   ];
   if (conPregunta) practico.push('¿Qué días y horarios te acomodan? Con eso te busco una hora.');
+  practico.push(`Por aquí solo necesito tus datos para coordinar la hora, así que no hace falta que me cuentes detalles de salud: eso lo conversamos en sesión. Aquí te cuento cómo cuido tus datos: ${URL_PRIVACIDAD}`);
   return [
-    `${saludo} Te responde mi asistente automático para que no tengas que esperar. Cómo cuido tus datos: ${URL_PRIVACIDAD}`,
+    `${saludo} Este chat lo responde mi asistente automático, no yo directamente, para que no tengas que esperar.`,
     practico.join('\n\n'),
   ];
 }
 
 /**
- * Respuesta fija ante una señal de riesgo. Dice con claridad que escribe el asistente (no promete
- * compañía que no puede dar) y después el asistente no vuelve a escribir en ese chat.
+ * Respuesta fija ante una señal de riesgo. Deja de agendar, dice que escribe el asistente, da las
+ * líneas que corresponden y NO promete cuándo responderá Valentina (se le avisa al mismo tiempo).
  */
-export function textoRiesgo(): string {
-  return [
-    'Te escribe mi asistente automático. Gracias por contármelo, es importante.',
-    `Si estás en peligro o piensas en hacerte daño, no esperes: llama ahora al ${LINEAS_AYUDA.suicidio} desde cualquier celular. Es gratis y atiende las 24 horas. Si es una emergencia, llama al ${LINEAS_AYUDA.samu}.`,
-    `Si estás viviendo violencia, en el ${LINEAS_AYUDA.violencia} te orientan gratis, y si estás en peligro ahora, llama al ${LINEAS_AYUDA.carabineros}.`,
-    'Ya me avisó y te voy a escribir yo apenas lo lea.',
-  ].join('\n\n');
+export function textoRiesgo(tipo: 'suicidio' | 'violencia' = 'suicidio'): string {
+  const lineas = ['Te escribe mi asistente automático. Gracias por contármelo, es importante.'];
+  if (tipo === 'violencia') {
+    lineas.push(`Si estás en peligro ahora, llama al ${LINEAS_AYUDA.carabineros}. Para orientación por violencia en la familia o la pareja, puedes llamar al ${LINEAS_AYUDA.familia}, el Fono Familia de Carabineros. Si estás herida o herido, llama al SAMU, ${LINEAS_AYUDA.samu}, o ve al servicio de urgencia más cercano.`);
+  } else {
+    lineas.push(`Si piensas en hacerte daño o en quitarte la vida, llama ahora al ${LINEAS_AYUDA.suicidio}, la Línea de Prevención del Suicidio: es gratis, atiende las 24 horas y se llama desde cualquier celular. Si estás en peligro inmediato, llama al SAMU, ${LINEAS_AYUDA.samu}, o ve al servicio de urgencia más cercano.`);
+  }
+  lineas.push('Ya me llegó el aviso de tu mensaje.');
+  return lineas.join('\n\n');
 }
 
 /** Al pasarle el chat a Vale (algo que no sabe, queja, paciente con un tema personal). */
 export const TEXTO_PASO_A_VALE = 'Esto prefiero responderlo yo directamente. Apenas pueda, te escribo por aquí.';
 
 /** Audios, fotos, stickers: el asistente no los entiende. */
-export const TEXTO_NO_ENTIENDO_ADJUNTO = 'Mi asistente todavía no puede escuchar audios ni ver archivos. ¿Me lo escribes en un mensaje? Si prefieres, lo reviso yo y te respondo.';
+export const TEXTO_NO_ENTIENDO_ADJUNTO = 'Este audio o archivo lo reviso yo apenas pueda. Si quieres avanzar antes, también me lo puedes escribir por aquí.';
 
 /** Primera grosería: una sola respuesta tranquila. A la segunda, el asistente se calla. */
-export const TEXTO_GROSERIA = 'Estoy aquí para ayudarte a coordinar una hora, si lo necesitas.';
+export const TEXTO_GROSERIA = 'Si en algún momento quieres coordinar una hora, me escribes.';
 
 /** Link de la agenda web (respaldo si la hora con link de pago no se pudo crear). */
 export const URL_AGENDA = `${SITIO}/agenda`;
@@ -99,7 +104,8 @@ Tu único trabajo es ayudar a coordinar la primera sesión y responder dudas pr�
 - Una sola pregunta por mensaje, y solo si hace falta para avanzar.
 - Cercanía, no venta: nunca presiones, nunca crees urgencia ("quedan pocas horas", "aprovecha") y nunca preguntes "¿te la reservo?". Después de mostrar horas, solo preguntas cuál le acomoda. Si la persona no está lista, está bien: le dices que cuando quiera, le busco una hora.
 - La bienvenida ya le agradeció. No agradezcas en cada mensaje.
-- No pidas el motivo de consulta. Si la persona lo cuenta, lo recibes con respeto en una frase breve y humana, distinta cada vez (por ejemplo "Siento que estés pasando por esto" o "Qué bueno que lo cuentes"), y dices que eso lo conversamos con calma en la primera sesión. No opinas sobre lo que cuenta.
+- Solo pides lo necesario para coordinar: días y horarios, nombre y apellido, y la modalidad si la persona tiene preferencia. Nada más.
+- No pidas el motivo de consulta. Si la persona cuenta síntomas o detalles de salud, lo recibes con respeto en una frase breve y humana, distinta cada vez (por ejemplo "Siento que estés pasando por esto"), dices que eso lo conversamos con calma en sesión, y usas la herramienta no_guardar_detalle_de_salud para que ese mensaje no quede guardado. No opinas sobre lo que cuenta.
 
 ## Lo que nunca haces
 - Nunca das consejos psicológicos, técnicas, ejercicios, diagnósticos ni opiniones sobre la situación de la persona, aunque te lo pidan. Dices que eso lo vemos en sesión.
@@ -133,7 +139,8 @@ Tu único trabajo es ayudar a coordinar la primera sesión y responder dudas pr�
 - No ofreces descuentos, packs ni valor social. Si los pide, usas pasar_a_valentina.
 
 ## Señales de riesgo
-- Si la persona expresa, aunque sea de forma indirecta, ganas de morir o de desaparecer, de hacerse daño, que "no da más", que es una carga, o miedo a alguien que la daña, usas de inmediato pasar_a_valentina con motivo riesgo y no escribes nada más. El sistema le manda las líneas de ayuda.
+- Si la persona expresa, aunque sea de forma indirecta, ganas de morir o de desaparecer, de hacerse daño, que es una carga, que "no da más" con su vida, o miedo a alguien que la daña, usas de inmediato pasar_a_valentina con motivo riesgo y no escribes nada más. El sistema le manda las líneas de ayuda.
+- "No doy más" con el trabajo, la pareja o el cansancio no es riesgo por sí solo. Si dudas, usas pasar_a_valentina con motivo tema_delicado (sin líneas de ayuda).
 
 ## Cuándo usar pasar_a_valentina (y no escribir nada más)
 - Algo que no está en estos datos o que no sabes con certeza.

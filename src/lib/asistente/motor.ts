@@ -18,8 +18,8 @@ import { calcularDisponibilidad, horaDisponible } from '../disponibilidad';
 import { mismoTelefono } from '../seguimientos/reglas';
 import {
   decidir, historialPara, esGroseria, esRiesgo, tieneIntencion, leerOrigen, origenReserva, primerMensajeTraeAlgoMas, controlarRespuesta,
-  fechasCandidatas, horaEnFranja, elegirOpciones, fechaTexto, diasRetencion, modoValido, modeloValido, MAX_GROSERIAS,
-  type Candidata, type EstadoConv, type Modo, type Modelo, type OrigenContacto,
+  fechasCandidatas, horaEnFranja, elegirOpciones, fechaTexto, diasRetencion, modoValido, motorValido, tipoRiesgo, fechasEnTexto, respuestaSinIA, MAX_GROSERIAS,
+  type Candidata, type EstadoConv, type Modo, type Motor, type OrigenContacto, type TipoRiesgo,
 } from './reglas';
 import {
   textosBienvenida, textoRiesgo, contextoTurno, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO,
@@ -46,11 +46,14 @@ export type Conversacion = {
   opciones: OpcionHora[] | null; booking_id: string | null; link_url: string | null; respuestas_total: number; respuestas_dia: number;
   dia_respuestas: string | null; groserias: number; costo_usd: number; creado_at: string; ultimo_entrante_at: string | null;
   ultima_respuesta_at: string | null;
-  vence?: { fecha: string; hora: string } | null; // hasta cuándo queda retenida la hora (solo en memoria, para el control)
+  link_vence_at: string | null;                    // hasta cuándo queda retenida la hora (para el control de la respuesta)
+  vence?: { fecha: string; hora: string } | null;
+  ficha?: string;                                  // candado del turno: solo quien lo tiene envía
+  pendientesIds?: number[];                        // mensajes de este turno (no_guardar_detalle_de_salud)
 };
-type Mensaje = { id: number; direccion: 'entrante' | 'asistente' | 'vale'; tipo: string; texto: string | null; respondido: boolean; riesgo: boolean; creado_at: string };
+type Mensaje = { id: number; direccion: 'entrante' | 'asistente' | 'vale'; tipo: string; texto: string | null; respondido: boolean; riesgo: boolean; riesgo_tipo: TipoRiesgo | null; creado_at: string };
 
-export type Ajustes = { modo: Modo; telefonoPrueba: string; modelo: Modelo; retencionDias: number; responderSinAnuncio: boolean; correoAvisos: string };
+export type Ajustes = { modo: Modo; telefonoPrueba: string; modelo: Motor; retencionDias: number; responderSinAnuncio: boolean; correoAvisos: string };
 
 export async function leerAjustes(): Promise<Ajustes> {
   const { data } = await supabase.from('settings').select('key, value').in('key', [
@@ -61,7 +64,7 @@ export async function leerAjustes(): Promise<Ajustes> {
   return {
     modo: modoValido(m.asistente_modo),
     telefonoPrueba: String(m.asistente_telefono_prueba ?? '').replace(/\D/g, ''),
-    modelo: modeloValido(m.asistente_modelo),
+    modelo: motorValido(m.asistente_modelo),
     retencionDias: diasRetencion(m.asistente_retencion_dias),
     responderSinAnuncio: m.asistente_responder_sin_anuncio === 'true',
     correoAvisos: String(m.notification_email ?? '').trim() || ADMIN_EMAIL_FALLBACK,
@@ -118,7 +121,8 @@ async function registrarUno(ev: EventoAsistente, ajustes: Ajustes): Promise<stri
     if (tablaFalta(error)) return 'falta_tabla';
     if (error) throw new Error(error.message);
     let convId = existente?.id as string | undefined;
-    const riesgo = esRiesgo(ev.texto);
+    const tipoR = tipoRiesgo(ev.texto);
+    const riesgo = tipoR !== null;
     if (!convId) {
       // Datos mínimos: de un número que no llega desde un anuncio ni el sitio (familia, amigos, pacientes)
       // no se guarda nada, salvo que traiga palabras de riesgo (para avisarle a Vale).
@@ -143,7 +147,7 @@ async function registrarUno(ev: EventoAsistente, ajustes: Ajustes): Promise<stri
     const guardarTexto = !riesgo && (!existente || existente.estado === 'activa' || (existente.estado === 'ignorada' && origenNuevo.tipo !== 'directo'));
     const ins = await supabase.from('asistente_mensajes').insert({
       conversacion_id: convId, wamid: ev.wamid, direccion: 'entrante', tipo: ev.clase,
-      texto: guardarTexto ? ev.texto : null, riesgo, creado_at: ev.at,
+      texto: guardarTexto ? ev.texto : null, riesgo, riesgo_tipo: tipoR, creado_at: ev.at,
       // Reacciones y avisos del sistema no esperan respuesta.
       respondido: ['reaction', 'system', 'unsupported', 'ephemeral'].includes(ev.clase),
     });
@@ -184,7 +188,7 @@ export async function procesarConversacion(id: string, o: { esperaMs?: number; l
       if (!ficha) return; // otro proceso está respondiendo: él verá estos mensajes
       let hubo = false;
       try {
-        hubo = await unTurno(id, o.llamar);
+        hubo = await unTurno(id, ficha, o.llamar);
       } finally {
         await soltarCandado(id, ficha);
       }
@@ -207,10 +211,10 @@ type Envio = 'ok' | 'fallo' | 'callado';
  * `cuentaSeguimiento`: solo una respuesta normal hace partir la secuencia de seguimientos (0027).
  */
 async function enviar(conv: Conversacion, texto: string, o: { urgente?: boolean; cuentaSeguimiento?: boolean } = {}): Promise<Envio> {
-  if (!o.urgente) {
-    const { data } = await supabase.from('asistente_conversaciones').select('estado').eq('id', conv.id).maybeSingle();
-    if (data && data.estado !== 'activa') return 'callado';
-  }
+  const { data: actual } = await supabase.from('asistente_conversaciones').select('estado, procesando_token').eq('id', conv.id).maybeSingle();
+  // Si el candado venció y lo tomó otro proceso, este ya no envía (evita respuestas dobles).
+  if (actual && conv.ficha && actual.procesando_token !== conv.ficha) return 'callado';
+  if (!o.urgente && actual && actual.estado !== 'activa') return 'callado';
   const r = await sendWhatsappText(conv.telefono, texto);
   if (!r.sent) {
     await logWarn('asistente/enviar', 'El asistente no pudo enviar un WhatsApp', { motivo: r.reason });
@@ -269,18 +273,24 @@ async function esPacienteActual(conv: Conversacion, nueva: boolean): Promise<boo
 }
 
 /** Un turno. true si había mensajes por responder. */
-async function unTurno(id: string, llamar?: LlamarClaude): Promise<boolean> {
+async function unTurno(id: string, ficha: string, llamar?: LlamarClaude): Promise<boolean> {
   const [{ data: c, error }, { data: msgs }, aj] = await Promise.all([
     supabase.from('asistente_conversaciones').select('*').eq('id', id).maybeSingle(),
-    supabase.from('asistente_mensajes').select('id, direccion, tipo, texto, respondido, riesgo, creado_at').eq('conversacion_id', id).order('id', { ascending: true }).limit(500),
+    supabase.from('asistente_mensajes').select('id, direccion, tipo, texto, respondido, riesgo, riesgo_tipo, creado_at').eq('conversacion_id', id).order('id', { ascending: true }).limit(500),
     leerAjustes(),
   ]);
   if (error || !c) return false;
   const conv = c as Conversacion;
+  conv.ficha = ficha;
+  if (conv.link_vence_at) {
+    const v = new Date(conv.link_vence_at);
+    if (Number.isFinite(v.getTime())) { const h = nowCL(v); conv.vence = { fecha: todayCL(v), hora: `${String(h.getHours()).padStart(2, '0')}:${String(h.getMinutes()).padStart(2, '0')}` }; }
+  }
   const todos = (msgs ?? []) as Mensaje[];
   const pendientes = todos.filter((m) => m.direccion === 'entrante' && !m.respondido);
   if (!pendientes.length) return false;
   const idsPendientes = pendientes.map((m) => m.id);
+  conv.pendientesIds = idsPendientes;
 
   // Mensajes que no se pudieron enviar por mucho rato: se deja de intentar y pasa a Vale.
   const masViejo = Date.parse(pendientes[0].creado_at);
@@ -293,7 +303,8 @@ async function unTurno(id: string, llamar?: LlamarClaude): Promise<boolean> {
   const textos = pendientes.map((m) => m.texto ?? '');
   const d = decidir({
     modo: aj.modo, telefono: conv.telefono, telefonoPrueba: aj.telefonoPrueba, estado: conv.estado, nueva,
-    textos: pendientes.map((m) => (m.riesgo ? 'suicidio' : m.texto ?? '')), // un mensaje de riesgo no guarda texto
+    textos: pendientes.map((m) => m.texto ?? ''),
+    riesgoMarcado: pendientes.find((m) => m.riesgo)?.riesgo_tipo ?? (pendientes.some((m) => m.riesgo) ? 'suicidio' : null), // su texto no se guarda
     origen: conv.origen ?? { tipo: 'directo' }, pacienteActual: conv.estado === 'activa' || conv.estado === 'ignorada' ? await esPacienteActual(conv, nueva) : false,
     valeYaRespondio, noEscribir: !!persona?.no_escribir, responderSinAnuncio: aj.responderSinAnuncio,
     respuestasDia: conv.dia_respuestas === todayCL() ? conv.respuestas_dia : 0, respuestasTotal: conv.respuestas_total,
@@ -316,7 +327,7 @@ async function unTurno(id: string, llamar?: LlamarClaude): Promise<boolean> {
   }
   if (d.accion === 'riesgo') {
     await marcarRespondidos(idsPendientes);
-    await atenderRiesgo(aj, conv, d.responder);
+    await atenderRiesgo(aj, conv, d.responder, d.tipo);
     return true;
   }
 
@@ -362,6 +373,14 @@ async function unTurno(id: string, llamar?: LlamarClaude): Promise<boolean> {
     if (!sigue) { await marcarRespondidos(idsPendientes); return true; }
   }
 
+  // Modo sin IA: preguntas frecuentes con textos fijos; lo demás, link de la agenda y pasa a Vale.
+  if (aj.modelo === 'sin_ia') {
+    const r0 = respuestaSinIA(textos.join(' '));
+    if (r0.pasarAVale) await pasarAVale(aj, conv, idsPendientes, r0.texto, 'Quiere coordinar una hora: te toca a ti', 'Quiere coordinar una hora (asistente en modo sin IA). Le mandé el link de tu agenda.');
+    else await responderCon(r0.texto);
+    return true;
+  }
+
   const apiKey = secreto('ANTHROPIC_API_KEY');
   const llamador = llamar ?? (apiKey ? llamadorReal(apiKey) : null);
   if (!llamador) {
@@ -383,7 +402,7 @@ async function unTurno(id: string, llamar?: LlamarClaude): Promise<boolean> {
   if (r.tipo === 'pasar') {
     if (r.motivo === 'riesgo') {
       await marcarRespondidos(idsPendientes);
-      await atenderRiesgo(aj, conv, true);
+      await atenderRiesgo(aj, conv, true, 'suicidio');
       return true;
     }
     // Si alcanzó a dejar una hora retenida, el link no se pierde.
@@ -393,13 +412,17 @@ async function unTurno(id: string, llamar?: LlamarClaude): Promise<boolean> {
   }
   if (r.tipo === 'error') {
     await logError('asistente/claude', 'Claude no respondió un turno del asistente', { motivo: r.motivo });
+    if (r.linkReserva) await enviar(conv, textoLink(r.linkReserva), { cuentaSeguimiento: false });
     await pasarAVale(aj, conv, idsPendientes, TEXTO_RESPALDO, 'El asistente tuvo un error y no siguió', 'El asistente tuvo un error y le dije a la persona que le escribes tú.');
     return true;
   }
   // Las opciones pudieron cambiar en este turno (buscar_horas las guarda en conv.opciones).
   let texto = r.texto;
   if (r.linkReserva && !texto.includes(r.linkReserva)) texto = `${texto}\n\n${r.linkReserva}`;
-  const control = controlarRespuesta(texto, { opciones: conv.opciones ?? [], linksPermitidos: [r.linkReserva, conv.link_url].filter((x): x is string => !!x), vence: conv.vence ?? null });
+  const control = controlarRespuesta(texto, {
+    opciones: conv.opciones ?? [], linksPermitidos: [r.linkReserva, conv.link_url].filter((x): x is string => !!x), vence: conv.vence ?? null,
+    fechasDichas: fechasEnTexto(todos.filter((m) => m.direccion === 'entrante').map((m) => m.texto)),
+  });
   if (!control.ok) {
     await logWarn('asistente/control', 'Una respuesta del asistente no pasó el control y no se envió', { motivo: control.motivo });
     // Si había una hora retenida, igual se le manda su link.
@@ -417,24 +440,27 @@ const textoLink = (url: string) => url.startsWith(URL_AGENDA)
   : `Te dejé la hora guardada. Se confirma al pagar, aquí: ${url}`;
 
 /** Riesgo: contención con las líneas de ayuda (si corresponde), el chat queda para Vale y aviso urgente. */
-async function atenderRiesgo(aj: Ajustes, conv: Conversacion, responder: boolean) {
-  if (responder) {
-    await enviar(conv, textoRiesgo(), { urgente: true, cuentaSeguimiento: false });
-    await cambiarEstado(conv, 'riesgo', 'Palabras de riesgo: síguelo tú');
-  } else {
-    await supabase.from('asistente_conversaciones').update({ aviso_visto: false, motivo: 'Palabras de riesgo en un chat que sigues tú' }).eq('id', conv.id);
-  }
+async function atenderRiesgo(aj: Ajustes, conv: Conversacion, responder: boolean, tipo: TipoRiesgo) {
+  // Si Vale tomó el chat mientras Claude pensaba, el asistente no escribe: solo se le avisa.
+  const { data: actual } = await supabase.from('asistente_conversaciones').select('estado').eq('id', conv.id).maybeSingle();
+  if (actual?.estado === 'vale') responder = false;
+  if (responder) await enviar(conv, textoRiesgo(tipo), { urgente: true, cuentaSeguimiento: false });
+  // El chat queda en "riesgo" (el asistente no vuelve a escribir y no se guarda lo que llegue).
+  await cambiarEstado(conv, 'riesgo', responder ? 'Palabras de riesgo: síguelo tú' : 'Palabras de riesgo en un chat que sigues tú');
   // Lo que escribió no se guarda (también si el riesgo lo detectó Claude y no la lista de palabras).
   await supabase.from('asistente_mensajes').update({ texto: null, riesgo: true }).eq('conversacion_id', conv.id).eq('direccion', 'entrante').not('texto', 'is', null);
   // Nunca un seguimiento automático después de un mensaje de riesgo.
   await supabase.from('seguimiento_personas').update({ no_escribir: true, actualizado_at: new Date().toISOString() }).eq('telefono', conv.telefono);
   await avisarVale(aj, conv, true, 'Mensaje con palabras de riesgo', responder
-    ? 'Le respondí con una contención breve y las líneas *4141, 131, 1455 y 133. Escríbele tú lo antes posible.'
+    ? (tipo === 'violencia' ? 'Le respondí con una contención breve y los números 133, 149 y 131. Escríbele tú lo antes posible.' : 'Le respondí con una contención breve, la Línea de Prevención del Suicidio *4141 y el SAMU 131. Escríbele tú lo antes posible.')
     : 'Es un chat que sigues tú o de alguien que ya es paciente: el asistente no le escribió nada. Revísalo lo antes posible.');
 }
 
 /** El chat pasa a Vale: mensaje fijo (si hay), estado "te toca a ti", aviso en el panel y por correo. */
 async function pasarAVale(aj: Ajustes, conv: Conversacion, ids: number[], texto: string | null, motivo: string, detalle: string) {
+  // Si Vale ya tomó el chat (escribió mientras Claude pensaba), no se le cambia el estado ni se le avisa.
+  const { data: actual } = await supabase.from('asistente_conversaciones').select('estado').eq('id', conv.id).maybeSingle();
+  if (actual?.estado === 'vale') { await marcarRespondidos(ids); return; }
   if (texto) await enviar(conv, texto, { cuentaSeguimiento: false });
   await cambiarEstado(conv, 'pausada', motivo);
   await marcarRespondidos(ids);
@@ -492,6 +518,11 @@ export function herramientasPara(conv: Conversacion): Herramientas {
       return { opciones };
     },
 
+    async noGuardarDetalleDeSalud() {
+      const ids = conv.pendientesIds ?? [];
+      if (ids.length) await supabase.from('asistente_mensajes').update({ texto: '[Contó detalles de salud: no se guardaron]' }).in('id', ids);
+    },
+
     async reservarHora(e: EntradaReservar) {
       const op = (conv.opciones ?? []).find((o) => o.n === e.opcion);
       if (!op) return { ok: false as const, error: 'Esa opción no está entre las horas ofrecidas. Vuelve a buscar horas.' };
@@ -511,7 +542,7 @@ export function herramientasPara(conv: Conversacion): Herramientas {
       if (!r.ok) return { ok: false as const, error: r.error === 'hora_tomada' ? 'Esa hora se acaba de ocupar. Ofrece buscar otras.' : 'No pude dejar la hora retenida. Usa pasar_a_valentina.' };
       conv.booking_id = r.bookingId;
       conv.link_url = r.url;
-      await supabase.from('asistente_conversaciones').update({ booking_id: r.bookingId, link_url: r.url }).eq('id', conv.id);
+      await supabase.from('asistente_conversaciones').update({ booking_id: r.bookingId, link_url: r.url, link_vence_at: r.venceIso }).eq('id', conv.id);
       await supabase.from('bookings').update({ origen: origenReserva(conv.origen, Date.now()) }).eq('id', r.bookingId).is('origen', null);
       await logInfo('asistente/reserva', `El asistente dejó retenida una hora (${op.texto}) con link de pago`, { bookingId: r.bookingId, conversacion: conv.id });
       const vence = new Date(r.venceIso);

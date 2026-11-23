@@ -7,7 +7,7 @@ import { getWhatsappConfig } from '../../lib/whatsapp';
 import { leerAjustes, type Ajustes } from '../../lib/asistente/motor';
 import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO } from '../../lib/asistente/textos';
 import { hayCreadorHoraConLink } from '../../lib/asistente/horaConLink';
-import type { OrigenContacto } from '../../lib/asistente/reglas';
+import { FRASES_RIESGO_LEGIBLES, type OrigenContacto } from '../../lib/asistente/reglas';
 
 // Asistente de WhatsApp (22 nov 2026; ver src/lib/asistente/). Interruptor, estado de la conexión,
 // resultados por anuncio y las conversaciones con lo que respondió. Botones → /api/admin/asistente.
@@ -80,9 +80,10 @@ const MODOS = [
   { v: 'encendido', t: 'Encendido', d: 'Responde a las consultas nuevas que llegan desde un anuncio o el sitio.' },
 ];
 const MODELOS = [
-  { v: 'claude-opus-5-5', t: 'Claude Opus 5.5 (recomendado, el más cuidadoso)', c: 'unos US$45 a 90 al mes con 300 chats' },
-  { v: 'claude-sonnet-5-5', t: 'Claude Sonnet 5.5 (intermedio)', c: 'unos US$23 a 45 al mes con 300 chats' },
-  { v: 'claude-haiku-5-5', t: 'Claude Haiku 5.5 (el más barato)', c: 'unos US$2 a 5 al mes con 300 chats' },
+  { v: 'claude-opus-5-5', t: 'Claude Opus 5.5 (recomendado, el más cuidadoso)', c: 'unos US$27 a 50 al mes con 300 chats' },
+  { v: 'claude-sonnet-5-5', t: 'Claude Sonnet 5.5 (intermedio)', c: 'unos US$14 a 25 al mes con 300 chats' },
+  { v: 'claude-haiku-5-5', t: 'Claude Haiku 5.5 (el más barato, menos cuidadoso)', c: 'menos de US$2 al mes con 300 chats' },
+  { v: 'sin_ia', t: 'Sin IA: solo respuestas fijas', c: 'responde preguntas frecuentes y manda el link de tu agenda, US$0' },
 ];
 const vuelta = '/admin/asistente';
 const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).sort().pop() ?? null;
@@ -118,7 +119,7 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
               <input type="hidden" name="accion" value="modo" />
               <input type="hidden" name="modo" value={m.v} />
               <input type="hidden" name="redirect" value={vuelta} />
-              <button type="submit" class={`px-3 py-2 rounded border ${aj!.modo === m.v ? 'bg-[#576352] text-white border-[#576352]' : 'bg-white'}`} aria-pressed={aj!.modo === m.v}>
+              <button type="submit" class={`px-4 py-3 rounded border ${aj!.modo === m.v ? 'bg-[#576352] text-white border-[#576352]' : 'bg-white'}`} aria-pressed={aj!.modo === m.v}>
                 <span class="font-semibold">{m.t}</span>
                 <span class="block text-xs opacity-80">{m.d}</span>
               </button>
@@ -130,8 +131,9 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
           <input type="hidden" name="redirect" value={vuelta} />
           <label for="tel-prueba">Teléfono de prueba (otro celular tuyo, no el de la consulta):</label>
           <input id="tel-prueba" name="telefono" type="tel" class="border rounded px-2 py-1" placeholder="+56 9 1234 5678" value={aj.telefonoPrueba ? `+${aj.telefonoPrueba}` : ''} />
-          <button type="submit" class="px-3 py-1 rounded border">Guardar</button>
+          <button type="submit" class="px-4 py-3 rounded border">Guardar</button>
         </form>
+        <details class="mb-3"><summary class="cursor-pointer py-2">Avanzado</summary>
         <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2 mb-3">
           <input type="hidden" name="accion" value="modelo" />
           <input type="hidden" name="redirect" value={vuelta} />
@@ -139,15 +141,16 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
           <select id="modelo" name="modelo" class="border rounded px-2 py-1">
             {MODELOS.map((m) => <option value={m.v} selected={aj!.modelo === m.v}>{m.t}: {m.c}</option>)}
           </select>
-          <button type="submit" class="px-3 py-1 rounded border">Guardar</button>
+          <button type="submit" class="px-4 py-3 rounded border">Guardar</button>
         </form>
         <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2">
           <input type="hidden" name="accion" value="sin_anuncio" />
           <input type="hidden" name="valor" value={aj.responderSinAnuncio ? 'false' : 'true'} />
           <input type="hidden" name="redirect" value={vuelta} />
           <span>{aj.responderSinAnuncio ? 'También responde a números nuevos que preguntan por terapia, aunque no vengan de un anuncio.' : 'Solo responde a quienes llegan desde un anuncio o desde tu sitio (nunca a familia, amigos ni pacientes).'}</span>
-          <button type="submit" class="px-3 py-1 rounded border">{aj.responderSinAnuncio ? 'Solo anuncios y sitio' : 'Responder también a números nuevos'}</button>
+          <button type="submit" class="px-4 py-3 rounded border">{aj.responderSinAnuncio ? 'Solo anuncios y sitio' : 'Responder también a números nuevos'}</button>
         </form>
+        </details>
       </section>
     )}
 
@@ -156,15 +159,15 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
         <h2 class="font-semibold mb-1">Resultados por anuncio</h2>
         <p class="text-gray-600 mb-2">Costo estimado con {clp(costoConversacion)} por conversación de anuncio. Claude ha costado US${costoClaude.toFixed(2)} en total.</p>
         {grupos.size === 0 ? <p>Todavía no hay conversaciones.</p> : (
-          <table class="w-full text-left">
-            <thead><tr class="border-b"><th class="py-1 pr-3">Origen</th><th class="pr-3">Conversaciones</th><th class="pr-3">Horas retenidas</th><th class="pr-3">Primeras sesiones pagadas</th><th>Costo por sesión pagada</th></tr></thead>
-            <tbody>
-              {[...grupos.entries()].sort((a, b) => b[1].conversaciones - a[1].conversaciones).map(([k, g]) => (
-                <tr class="border-b"><td class="py-1 pr-3">{k}</td><td class="pr-3">{g.conversaciones}</td><td class="pr-3">{g.retenidas}</td><td class="pr-3">{g.pagadas}</td>
-                  <td>{k.startsWith('Anuncio') ? (g.pagadas ? clp((g.conversaciones * costoConversacion) / g.pagadas) : 'Sin sesiones pagadas aún') : '—'}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <ul class="grid gap-2 sm:grid-cols-2">
+            {[...grupos.entries()].sort((x, y) => y[1].conversaciones - x[1].conversaciones).map(([k, g]) => (
+              <li class="p-3 rounded border">
+                <p class="font-semibold">{k}</p>
+                <p>{g.conversaciones} {g.conversaciones === 1 ? 'conversación' : 'conversaciones'} · {g.retenidas} {g.retenidas === 1 ? 'hora guardada' : 'horas guardadas'} · {g.pagadas} {g.pagadas === 1 ? 'primera sesión pagada' : 'primeras sesiones pagadas'}</p>
+                {k.startsWith('Anuncio') && <p class="text-gray-600">Costo por sesión pagada: {g.pagadas ? clp((g.conversaciones * costoConversacion) / g.pagadas) : 'aún sin sesiones pagadas'}</p>}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     )}
@@ -185,14 +188,17 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
           ))}
         </ol>
         <div class="flex flex-wrap gap-2">
+          {(conv.estado === 'riesgo' || conv.estado === 'pausada') && (
+            <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="visto" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-4 py-3 rounded border bg-[#576352] text-white">Ya lo atendí</button></form>
+          )}
           {conv.estado === 'activa' && (
-            <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="tomar" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-3 py-1 rounded border">Lo sigo yo (el asistente se calla)</button></form>
+            <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="tomar" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-4 py-3 rounded border">Lo sigo yo (el asistente se calla)</button></form>
           )}
           {(conv.estado === 'vale' || conv.estado === 'pausada' || conv.estado === 'ignorada') && (
-            <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="devolver" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-3 py-1 rounded border">Devolver al asistente</button></form>
+            <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="devolver" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-4 py-3 rounded border">Devolver al asistente</button></form>
           )}
-          <a class="px-3 py-1 rounded border" href={`https://wa.me/${conv.telefono}`} target="_blank" rel="noopener">Abrir en WhatsApp</a>
-          <form method="POST" action="/api/admin/asistente" onsubmit="return confirm('¿Borrar los textos de este chat? No se puede deshacer.')"><input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-3 py-1 rounded border text-red-700">Borrar los textos</button></form>
+          <a class="px-4 py-3 rounded border" href={`https://wa.me/${conv.telefono}`} target="_blank" rel="noopener">Abrir en WhatsApp</a>
+          <form method="POST" action="/api/admin/asistente" onsubmit="return confirm('¿Borrar los textos de este chat? No se puede deshacer.')"><input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-4 py-3 rounded border text-red-700">Borrar los textos</button></form>
         </div>
       </section>
     )}
@@ -201,20 +207,16 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
       <section class="mb-6 p-4 border rounded bg-white overflow-x-auto">
         <h2 class="font-semibold mb-2">Conversaciones</h2>
         {convs.length === 0 ? <p>Todavía no hay conversaciones.</p> : (
-          <table class="w-full text-left">
-            <thead><tr class="border-b"><th class="py-1 pr-3">Persona</th><th class="pr-3">Estado</th><th class="pr-3">Origen</th><th class="pr-3">Último mensaje</th><th>Hora</th></tr></thead>
-            <tbody>
-              {convs.slice(0, 100).map((c) => (
-                <tr class="border-b">
-                  <td class="py-1 pr-3"><a class="underline" href={`${vuelta}?c=${c.id}#conversacion`}>{c.nombre || `+${c.telefono}`}</a></td>
-                  <td class="pr-3">{ESTADO[c.estado] ?? c.estado}</td>
-                  <td class="pr-3">{ORIGEN(c.origen)}</td>
-                  <td class="pr-3">{fecha(c.ultimo_entrante_at)}</td>
-                  <td>{c.booking_id ? (pagadas.has(c.booking_id) ? 'Pagada' : 'Retenida, por pagar') : c.link_url ? 'Link de agenda enviado' : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul class="divide-y">
+            {convs.slice(0, 100).map((c) => (
+              <li>
+                <a class="block py-3" href={`${vuelta}?c=${c.id}#conversacion`}>
+                  <span class="font-semibold underline">{c.nombre || `+${c.telefono}`}</span> · {ESTADO[c.estado] ?? c.estado}
+                  <span class="block text-gray-600">{ORIGEN(c.origen)} · último mensaje {fecha(c.ultimo_entrante_at)}{c.booking_id ? (pagadas.has(c.booking_id) ? ' · Hora pagada' : ' · Hora guardada, falta el pago') : c.link_url ? ' · Se le mandó el link de tu agenda' : ''}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
     )}
@@ -228,9 +230,21 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
         <li>Arriba, cambia el modo de «Desarrollo» a «Activo» (Publicar). Si Meta te pide verificación del negocio o una revisión de la app para eso, detente y avísame: entonces usamos el plan B.</li>
         <li>En WhatsApp → Configuración, revisa que el webhook apunte a https://www.valentinaorellana.cl/api/webhooks/whatsapp con los campos «messages» y «smb_message_echoes».</li>
         <li>Desde otro celular (que no tenga rol en la app), escribe a tu WhatsApp de la consulta. En este panel, el punto «Llegan los mensajes de WhatsApp al sitio» tiene que quedar con ✅.</li>
+        <li>En WhatsApp Manager → Configuración de pagos, agrega un medio de pago (Meta cobra los mensajes sobre su tramo gratis).</li>
         <li>Guarda tu teléfono de prueba arriba, elige «Modo prueba» y conversa con el asistente. Si todo te gusta, elige «Encendido».</li>
+        <li>Abre la app WhatsApp Business del celular al menos cada 13 días: si no, Meta desconecta el número del sitio.</li>
       </ol>
       <p class="text-gray-600 mt-2">Plan B, si Meta exige verificación: conectar tu número a través de un proveedor oficial de Meta que admite coexistencia (por ejemplo Kapso, desde unos US$25 al mes), sin publicar tu app.</p>
+    </details>
+
+    <details class="mb-6 p-4 border rounded bg-white">
+      <summary class="font-semibold cursor-pointer py-1">Palabras de riesgo (apruébalas antes de encender)</summary>
+      <p class="text-gray-600 my-2">Si un mensaje trae alguna de estas frases, el asistente deja de agendar, responde con las líneas de ayuda, te avisa por correo y no vuelve a escribir en ese chat. Si es un chat que sigues tú o de alguien que ya es paciente, no le escribe nada: solo te avisa.</p>
+      <p class="font-semibold mt-2">Hacerse daño (responde con *4141 y SAMU 131)</p>
+      <ul class="list-disc pl-5">{FRASES_RIESGO_LEGIBLES.suicidio.map((f) => <li>{f}</li>)}</ul>
+      <p class="font-semibold mt-2">Violencia (responde con 133, 149 y SAMU 131)</p>
+      <ul class="list-disc pl-5">{FRASES_RIESGO_LEGIBLES.violencia.map((f) => <li>{f}</li>)}</ul>
+      <p class="text-gray-600 mt-2">{FRASES_RIESGO_LEGIBLES.ademas}</p>
     </details>
 
     <section class="mb-6 p-4 border rounded bg-white">
@@ -238,7 +252,8 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
       <p class="text-gray-600 mb-3">El resto lo escribe Claude con tus reglas: cercano, corto, sin consejos ni promesas, y solo con horas reales de tu agenda.</p>
       {[
         { t: 'Primera respuesta (dos mensajes)', x: textosBienvenida('María').join('\n\n— — —\n\n') },
-        { t: 'Palabras de riesgo', x: textoRiesgo() },
+        { t: 'Señales de riesgo de hacerse daño', x: textoRiesgo('suicidio') },
+        { t: 'Señales de violencia', x: textoRiesgo('violencia') },
         { t: 'Cuando el chat pasa a ti', x: TEXTO_PASO_A_VALE },
         { t: 'Audios o archivos', x: TEXTO_NO_ENTIENDO_ADJUNTO },
         { t: 'Insultos (solo la primera vez)', x: TEXTO_GROSERIA },
