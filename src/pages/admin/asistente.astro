@@ -223,18 +223,28 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
 
     <details class="mb-6 p-4 border rounded bg-white" open={!ultimoEntrante}>
       <summary class="font-semibold cursor-pointer">Pasos en Meta para que lleguen los mensajes</summary>
-      <p class="text-gray-600 my-2">Hoy la app «psicologa» de Meta está sin publicar (en modo de desarrollo), y así Meta no le manda al sitio los mensajes reales. Publicarla no debería pedir la verificación del negocio, porque la app solo la usa tu propio negocio. Los haces tú, en este orden:</p>
+      <p class="text-gray-600 my-2">Para que el asistente reciba los mensajes, tu número tiene que estar conectado a la API de WhatsApp sin dejar de usar la app (coexistencia). Meta solo permite esa conexión a través de un proveedor oficial o de una app con verificación del negocio. Por eso hay dos caminos. Lo decidimos el viernes 28 de noviembre:</p>
+      <p class="font-semibold mt-2">Camino A: si en «Conectar WhatsApp» tu número ya aparece conectado</p>
       <ol class="list-decimal pl-5 space-y-1">
-        <li>Entra a developers.facebook.com con tu cuenta de Facebook (la misma de Meta Business) y abre la app «psicologa».</li>
-        <li>En Configuración de la app → Básica, revisa que estén: la URL de la política de privacidad (https://www.valentinaorellana.cl/condiciones), la URL para eliminar datos (la misma página), el ícono y la categoría. Guarda.</li>
-        <li>Arriba, cambia el modo de «Desarrollo» a «Activo» (Publicar). Si Meta te pide verificación del negocio o una revisión de la app para eso, detente y avísame: entonces usamos el plan B.</li>
-        <li>En WhatsApp → Configuración, revisa que el webhook apunte a https://www.valentinaorellana.cl/api/webhooks/whatsapp con los campos «messages» y «smb_message_echoes».</li>
-        <li>Desde otro celular (que no tenga rol en la app), escribe a tu WhatsApp de la consulta. En este panel, el punto «Llegan los mensajes de WhatsApp al sitio» tiene que quedar con ✅.</li>
-        <li>En WhatsApp Manager → Configuración de pagos, agrega un medio de pago (Meta cobra los mensajes sobre su tramo gratis).</li>
-        <li>Guarda tu teléfono de prueba arriba, elige «Modo prueba» y conversa con el asistente. Si todo te gusta, elige «Encendido».</li>
-        <li>Abre la app WhatsApp Business del celular al menos cada 13 días: si no, Meta desconecta el número del sitio.</li>
+        <li>Entra a developers.facebook.com con tu cuenta de Facebook y abre la app «psicologa».</li>
+        <li>En Configuración de la app → Básica, revisa la URL de la política de privacidad (https://www.valentinaorellana.cl/condiciones), la URL para eliminar datos (la misma), el ícono y la categoría. Guarda.</li>
+        <li>Cambia el modo de «Desarrollo» a «Activo». Si Meta te pide verificación del negocio o una revisión de la app, detente y pasa al camino B.</li>
+        <li>Desde otro celular, escribe a tu WhatsApp de la consulta. Aquí arriba, «Llegan los mensajes de WhatsApp al sitio» tiene que quedar con ✅.</li>
       </ol>
-      <p class="text-gray-600 mt-2">Plan B, si Meta exige verificación: conectar tu número a través de un proveedor oficial de Meta que admite coexistencia (por ejemplo Kapso, desde unos US$25 al mes), sin publicar tu app.</p>
+      <p class="font-semibold mt-2">Camino B: si no está conectado o Meta pide verificación</p>
+      <ol class="list-decimal pl-5 space-y-1">
+        <li>Respalda tus chats en la app WhatsApp Business (Configuración → Chats → Copia de seguridad).</li>
+        <li>Crea tu cuenta en Kapso, un proveedor oficial de Meta con coexistencia: el plan gratis o el de US$25 al mes. La contraseña y el código del correo los pones tú.</li>
+        <li>En Kapso, elige «Conectar WhatsApp Business App», entra con Facebook, acepta los permisos y escanea el código QR con tu app. Acepta compartir el historial (6 meses).</li>
+        <li>Avísame para conectar el asistente a Kapso (es un ajuste en el sitio).</li>
+      </ol>
+      <p class="font-semibold mt-2">En los dos caminos</p>
+      <ul class="list-disc pl-5 space-y-1">
+        <li>Sigues usando tu app igual, con tus chats. Dejan de funcionar las listas de difusión, los mensajes temporales, «ver una vez» y WhatsApp para Windows. Los anuncios siguen llegando al mismo número.</li>
+        <li>Agrega un medio de pago en WhatsApp Manager → Configuración de pagos.</li>
+        <li>Abre la app WhatsApp Business del celular al menos cada 13 días: si no, Meta desconecta el número.</li>
+        <li>Guarda tu teléfono de prueba arriba, elige «Modo prueba» y conversa con el asistente. Si te gusta, elige «Encendido».</li>
+      </ul>
     </details>
 
     <details class="mb-6 p-4 border rounded bg-white">

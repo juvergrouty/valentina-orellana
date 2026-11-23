@@ -51,15 +51,62 @@ Supuestos: unas 1.900 llamadas a Claude al mes (4 turnos por chat, con herramien
 
 El panel muestra el costo real de cada conversación.
 
-Mensajes de WhatsApp: si la persona llega desde un anuncio, las respuestas dentro de la ventana gratis del anuncio no deberían cobrarse. Para el resto, Meta anunció cambios de precio desde el 1 de octubre de 2026 (1.000 mensajes de servicio gratis al mes por número, según fuentes secundarias). **Hay que confirmarlo en la tarifa de Meta para Chile.**
+**Mensajes de WhatsApp en Chile** (tarifa oficial de Meta en dólares, vigente desde el 1 oct 2026):
 
-## 4. Lo que tiene que hacer Vale
+- Cada número tiene 1.000 respuestas de servicio gratis al mes. Desde la 1.001, cada una cuesta US$0,02.
+- Lo que se conversa dentro de los 7 días después de que la persona escribe desde un anuncio es gratis.
+- Las plantillas fuera de la ventana de 24 horas cuestan US$0,02 si son de servicio (utility) y US$0,0889 si son de marketing. Son las que usan los seguimientos.
+- Estimado para su volumen: entre US$0 y 5 al mes.
 
-Los pasos en Meta están en el mismo panel, en «Pasos en Meta». Antes de encender:
+## 4. Ley 21.719 (vigente el 1 dic 2026) y protocolo de riesgo
 
-1. Aprobar el push de esta rama.
-2. Aplicar la migración 0029 en el editor SQL de Supabase y crear el job de pg_cron que está comentado al final de la migración.
-3. Aprobar la nueva versión 7 de la política de privacidad (`condiciones.astro`, sección «Asistente de WhatsApp»). Antes del push hay que poner la fecha de vigencia: hoy dice «borrador».
-4. Publicar la app «psicologa» en Meta.
-5. Conversar en «Modo prueba» con otro celular.
-6. Apretar «Encendido».
+- **Primer mensaje:** dice que responde su asistente automático, no Vale. Explica que los datos se usan solo para coordinar la hora, pide no contar detalles de salud y enlaza la política. Solo pide días, horarios, nombre y modalidad.
+- **Detalles de salud:** si la persona los cuenta, el asistente responde que eso se conversa en sesión. Esos mensajes no se guardan: la herramienta `no_guardar_detalle_de_salud` y los mensajes de riesgo no dejan el texto.
+- **Borrado:** el texto se borra a los 7 días, las filas de mensajes a los 30, y las conversaciones al año sin actividad.
+- **Proveedor de IA:** Anthropic. Por sus condiciones comerciales, no entrena con los datos de la API. Su anexo de tratamiento de datos (DPA) viene en esas condiciones. **Vale debe confirmar en la consola de Anthropic que la cuenta tiene aceptadas las condiciones comerciales y el DPA**, y si está en modo HIPAA, como dice el código del transcriptor.
+- **Política de privacidad:** la versión 7, en borrador en `condiciones.astro`, agrega la sección «Asistente de WhatsApp», a Anthropic como proveedor y que los datos van a Estados Unidos (eso ya está en la sección de transferencia internacional). El único informe en `Documentos claude/Legal/` es el de atención fuera de Chile. El prompt ya cumple con él: online fuera de Chile pasa a Vale. **Antes de publicar hay que poner la fecha de vigencia.**
+- **Modo sin IA:** en «Avanzado», «Sin IA: solo respuestas fijas». Responde las preguntas frecuentes con textos fijos. Para lo demás, manda el link de la agenda y le pasa el chat a Vale. Sirve para encender primero si algo de la IA no está listo.
+- **Riesgo:**
+  - Se deja de agendar y no se promete cuándo responde Vale. Se le avisa a ella por correo URGENTE al mismo tiempo.
+  - No se usa el 1455.
+  - Números verificados en minsal.cl y gob.cl: todos gratis y las 24 horas.
+
+    | Tipo de riesgo | Números |
+    |---|---|
+    | Hacerse daño | *4141 (Línea de Prevención del Suicidio) y SAMU 131 o el servicio de urgencia más cercano |
+    | Violencia | 133 (Carabineros), 149 (Fono Familia) y SAMU 131 |
+
+  - **Vale aprueba la lista de frases antes de encender:** está en el panel, en «Palabras de riesgo».
+- **Política de IA de WhatsApp** (cláusula 4.7, 23 sep 2026): solo se prohíbe la IA cuando es el servicio principal. Un asistente de agenda de su consulta está permitido. Se exige un camino a una persona, y lo cumple el traspaso a Vale.
+
+## 5. Coexistencia: decisión del viernes 28 de noviembre
+
+Meta solo deja conectar con coexistencia a través de un **Solution Partner o Tech Provider**, y ser Tech Provider exige la verificación del negocio, que le rechazaron dos veces.
+
+| Situación | Camino |
+|---|---|
+| Su número ya está conectado (se ve en `/admin/whatsapp-conectar`) | **A.** Publicar su app «psicologa» |
+| No está conectado, o Meta pide verificación | **B, recomendado.** Kapso, proveedor oficial con coexistencia: US$0 o 25 al mes, se conecta con un código QR. Hay que agregar en el sitio un adaptador para recibir sus avisos, unas horas de trabajo |
+| Kapso no sirve | **C.** Un segundo número solo en la API (un chip de unos $3.000). Los anuncios pasan a ese número y la app actual queda igual. Pierde la continuidad de los chats en el número de siempre |
+
+**Lo que cambia con la coexistencia:**
+
+- **Se mantiene:** la app, el envío gratis desde la app, 6 meses de historial y los anuncios al mismo número.
+- **Deja de funcionar:** las listas de difusión, los mensajes temporales, «ver una vez» y WhatsApp para Windows.
+- **Hay que hacer:** abrir la app al menos cada 13 días y respaldar los chats antes de conectar.
+
+Sin confirmar en una fuente oficial: que las llamadas sigan funcionando y qué pasa con el historial si se desconecta.
+
+## 6. Lo que tiene que hacer Vale
+
+Los pasos en Meta están en el panel, en «Pasos en Meta».
+
+1. Decidir el camino A, B o C a más tardar el 28 de noviembre.
+2. Aprobar la lista de palabras de riesgo y los textos fijos (en el panel).
+3. Confirmar las condiciones comerciales y el DPA en la consola de Anthropic.
+4. Aprobar la política de privacidad, versión 7.
+5. Aprobar el push de esta rama.
+6. Aplicar la migración 0029 en el editor SQL de Supabase y crear el job de pg_cron que está comentado al final.
+7. Conectar el número (camino elegido) y agregar un medio de pago en WhatsApp Manager.
+8. Probar en «Modo prueba» con otro celular.
+9. Encender, con IA o en modo sin IA.
