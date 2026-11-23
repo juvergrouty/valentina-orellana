@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type Anthropic from '@anthropic-ai/sdk';
 import { turnoClaude, parametrosBase, costoUsd, type Herramientas, type LlamarClaude } from './claude';
-import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO, promptSistema, contextoTurno, type OpcionHora } from './textos';
+import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_AUDIO, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO, promptSistema, contextoTurno, type OpcionHora } from './textos';
 import { controlarRespuesta, decidir, elegirOpciones, esGroseria, esRiesgo, esSpam, normalizar, type EstadoConv, type OrigenContacto } from './reglas';
 
 // ── Claude falso ─────────────────────────────────────────────────────────────
@@ -64,11 +64,12 @@ test('bienvenida: dos mensajes, saludo y aviso de asistente automático primero,
   assert.match(t, /\$75\.000/);
   assert.match(t, /boleta/);
   assert.match(t, /Isapre/);
-  assert.match(t, /presencial en Las Condes u online en todo Chile/);
+  assert.match(t, /presenciales en Las Condes u online desde cualquier parte de Chile/);
   assert.match(t, /¿Qué días y horarios te acomodan\?/);
   assert.match(t, /seguro complementario/);
-  assert.match(t, /no hace falta que me cuentes detalles de salud/);
-  assert.match(t, /condiciones#asistente-whatsapp$/);
+  assert.match(t, /Te pido que no me cuentes detalles de salud/);
+  assert.match(t, /condiciones#asistente-whatsapp\n/);
+  assert.match(t, /¿Qué días y horarios te acomodan\? Con eso te busco una hora\.$/); // la pregunta va al final
   assert.doesNotMatch(normalizar(t), /te propongo|dos horarios|te reservo/);
   assert.doesNotMatch(textosBienvenida('', false)[1], /¿Qué días/);
   assert.match(textosBienvenida('')[0], /^Hola, gracias/);
@@ -88,7 +89,7 @@ test('riesgo: *4141 y SAMU 131; violencia: 133, 149 y 131; nunca 1455 ni promesa
 });
 
 test('textos fijos: mayúscula inicial, sin punto y coma, sin guiones de venta', () => {
-  for (const t of [...textosBienvenida('Ana'), textoRiesgo('suicidio'), textoRiesgo('violencia'), TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO]) {
+  for (const t of [...textosBienvenida('Ana'), textoRiesgo('suicidio'), textoRiesgo('violencia'), TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_AUDIO, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO]) {
     assert.ok(!t.includes(';'), t);
     for (const parrafo of t.split('\n').filter(Boolean)) assert.match(parrafo, /^[¿¡]?[A-ZÁÉÍÓÚÑ]/, parrafo);
     assert.doesNotMatch(normalizar(t), /aprovecha|quedan pocas|ultimos cupos|te reservo/);

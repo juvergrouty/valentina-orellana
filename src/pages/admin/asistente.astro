@@ -5,7 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { secreto } from '../../lib/secretos';
 import { getWhatsappConfig } from '../../lib/whatsapp';
 import { leerAjustes, type Ajustes } from '../../lib/asistente/motor';
-import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO } from '../../lib/asistente/textos';
+import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_AUDIO, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO } from '../../lib/asistente/textos';
 import { hayCreadorHoraConLink } from '../../lib/asistente/horaConLink';
 import { FRASES_RIESGO_LEGIBLES, type OrigenContacto } from '../../lib/asistente/reglas';
 
@@ -255,7 +255,8 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
         { t: 'Señales de riesgo de hacerse daño', x: textoRiesgo('suicidio') },
         { t: 'Señales de violencia', x: textoRiesgo('violencia') },
         { t: 'Cuando el chat pasa a ti', x: TEXTO_PASO_A_VALE },
-        { t: 'Audios o archivos', x: TEXTO_NO_ENTIENDO_ADJUNTO },
+        { t: 'Audios', x: TEXTO_NO_ENTIENDO_AUDIO },
+        { t: 'Fotos o archivos', x: TEXTO_NO_ENTIENDO_ADJUNTO },
         { t: 'Insultos (solo la primera vez)', x: TEXTO_GROSERIA },
         { t: 'Si algo falla', x: TEXTO_RESPALDO },
       ].map((b) => (

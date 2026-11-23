@@ -22,7 +22,7 @@ import {
   type Candidata, type EstadoConv, type Modo, type Motor, type OrigenContacto, type TipoRiesgo,
 } from './reglas';
 import {
-  textosBienvenida, textoRiesgo, contextoTurno, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO,
+  textosBienvenida, textoRiesgo, contextoTurno, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_AUDIO, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO,
   SITIO, URL_AGENDA, type OpcionHora,
 } from './textos';
 import { turnoClaude, llamadorReal, type LlamarClaude, type Herramientas, type EntradaBuscar, type EntradaReservar, type MotivoPaso } from './claude';
@@ -344,7 +344,7 @@ async function unTurno(id: string, ficha: string, llamar?: LlamarClaude): Promis
     return e === 'ok';
   };
   const soloAdjuntos = pendientes.every((m) => m.tipo !== 'text' && m.tipo !== 'button' && m.tipo !== 'interactive');
-  if (soloAdjuntos) { await responderCon(TEXTO_NO_ENTIENDO_ADJUNTO); return true; }
+  if (soloAdjuntos) { await responderCon(pendientes.some((m) => m.tipo === 'audio') ? TEXTO_NO_ENTIENDO_AUDIO : TEXTO_NO_ENTIENDO_ADJUNTO, false); return true; }
   if (textos.some(esGroseria)) {
     const g = conv.groserias + 1;
     await supabase.from('asistente_conversaciones').update({ groserias: g }).eq('id', conv.id);

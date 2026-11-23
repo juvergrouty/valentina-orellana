@@ -411,6 +411,6 @@ export function respuestaSinIA(texto: string | null | undefined): { texto: strin
   if (/primera sesion|como es|como funciona|nunca he ido/.test(t)) return r(`La sesión dura ${DATOS.duracionMin} minutos. En la primera me cuentas qué te trae y qué te gustaría que cambiara, y definimos juntos un plan claro de terapia.`);
   if (/online|videollamada|zoom|meet/.test(t)) return r('Sí, atiendo online por videollamada a personas en todo Chile. El link te llega con la confirmación de tu hora.');
   if (/precio|valor|cuanto|cuesta|sale/.test(t)) return r(`La sesión individual cuesta ${clpTexto(DATOS.precioIndividual)} y la de pareja ${clpTexto(DATOS.precioPareja)}, de ${DATOS.duracionMin} minutos, con boleta para tu Isapre.`);
-  return { texto: `Si prefieres coordinarla por aquí, cuéntame qué días y horarios te acomodan y te escribo yo. Si quieres reservar directamente, aquí están mis horas disponibles: ${SITIO}/agenda`, pasarAVale: true };
+  return { texto: `Cuéntame qué días y horarios te acomodan y te escribo yo. Si prefieres reservar directamente, aquí están mis horas disponibles: ${SITIO}/agenda`, pasarAVale: true };
 }
 const clpTexto = (n: number) => '$' + Math.round(n).toLocaleString('es-CL').replace(/,/g, '.');

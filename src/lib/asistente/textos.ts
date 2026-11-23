@@ -47,10 +47,10 @@ export const LINEAS_AYUDA = {
 export function textosBienvenida(nombre: string, conPregunta = true): string[] {
   const saludo = nombre ? `Hola, ${nombre}. Gracias por escribirme.` : 'Hola, gracias por escribirme.';
   const practico = [
-    `Qué bueno que te animes. Las sesiones son de ${DATOS.duracionMin} minutos, presencial en Las Condes u online en todo Chile. La individual cuesta ${clp(DATOS.precioIndividual)} y la de pareja ${clp(DATOS.precioPareja)}, con boleta para pedir el reembolso en tu Isapre o seguro complementario.`,
+    `Las sesiones duran ${DATOS.duracionMin} minutos y pueden ser presenciales en Las Condes u online desde cualquier parte de Chile. La individual cuesta ${clp(DATOS.precioIndividual)} y la de pareja ${clp(DATOS.precioPareja)}, con boleta para pedir el reembolso en tu Isapre o seguro complementario.`,
   ];
+  practico.push(`Tus datos los uso solo para coordinar tu hora. Te pido que no me cuentes detalles de salud por aquí, eso lo conversamos en sesión. Aquí te cuento cómo los cuido: ${URL_PRIVACIDAD}`);
   if (conPregunta) practico.push('¿Qué días y horarios te acomodan? Con eso te busco una hora.');
-  practico.push(`Por aquí solo necesito tus datos para coordinar la hora, así que no hace falta que me cuentes detalles de salud: eso lo conversamos en sesión. Aquí te cuento cómo cuido tus datos: ${URL_PRIVACIDAD}`);
   return [
     `${saludo} Este chat lo responde mi asistente automático, no yo directamente, para que no tengas que esperar.`,
     practico.join('\n\n'),
@@ -62,13 +62,13 @@ export function textosBienvenida(nombre: string, conPregunta = true): string[] {
  * líneas que corresponden y NO promete cuándo responderá Valentina (se le avisa al mismo tiempo).
  */
 export function textoRiesgo(tipo: 'suicidio' | 'violencia' = 'suicidio'): string {
-  const lineas = ['Te escribe mi asistente automático. Gracias por contármelo, es importante.'];
+  const lineas = ['Te escribe mi asistente automático. Gracias por contarlo, es importante.'];
   if (tipo === 'violencia') {
-    lineas.push(`Si estás en peligro ahora, llama al ${LINEAS_AYUDA.carabineros}. Para orientación por violencia en la familia o la pareja, puedes llamar al ${LINEAS_AYUDA.familia}, el Fono Familia de Carabineros. Si estás herida o herido, llama al SAMU, ${LINEAS_AYUDA.samu}, o ve al servicio de urgencia más cercano.`);
+    lineas.push(`Si estás en peligro ahora, llama al ${LINEAS_AYUDA.carabineros}. Para orientación por violencia en la familia o la pareja, puedes llamar al ${LINEAS_AYUDA.familia}, el Fono Familia de Carabineros. Si tienes alguna lesión, llama al SAMU, ${LINEAS_AYUDA.samu}, o ve al servicio de urgencia más cercano.`);
   } else {
-    lineas.push(`Si piensas en hacerte daño o en quitarte la vida, llama ahora al ${LINEAS_AYUDA.suicidio}, la Línea de Prevención del Suicidio: es gratis, atiende las 24 horas y se llama desde cualquier celular. Si estás en peligro inmediato, llama al SAMU, ${LINEAS_AYUDA.samu}, o ve al servicio de urgencia más cercano.`);
+    lineas.push(`Si piensas en hacerte daño o en quitarte la vida, llama ahora al ${LINEAS_AYUDA.suicidio}, la Línea de Prevención del Suicidio, que es gratuita, atiende las 24 horas y se marca desde cualquier celular. Si estás en peligro inmediato, llama al SAMU, ${LINEAS_AYUDA.samu}, o ve al servicio de urgencia más cercano.`);
   }
-  lineas.push('Ya me llegó el aviso de tu mensaje.');
+  lineas.push('Tu mensaje ya me llegó y lo voy a leer personalmente.');
   return lineas.join('\n\n');
 }
 
@@ -76,7 +76,8 @@ export function textoRiesgo(tipo: 'suicidio' | 'violencia' = 'suicidio'): string
 export const TEXTO_PASO_A_VALE = 'Esto prefiero responderlo yo directamente. Apenas pueda, te escribo por aquí.';
 
 /** Audios, fotos, stickers: el asistente no los entiende. */
-export const TEXTO_NO_ENTIENDO_ADJUNTO = 'Este audio o archivo lo reviso yo apenas pueda. Si quieres avanzar antes, también me lo puedes escribir por aquí.';
+export const TEXTO_NO_ENTIENDO_AUDIO = 'Tu audio lo escucho yo apenas pueda. Si quieres avanzar antes, también me lo puedes escribir por aquí.';
+export const TEXTO_NO_ENTIENDO_ADJUNTO = 'Tu archivo lo reviso yo apenas pueda. Si quieres avanzar antes, también me lo puedes escribir por aquí.';
 
 /** Primera grosería: una sola respuesta tranquila. A la segunda, el asistente se calla. */
 export const TEXTO_GROSERIA = 'Si en algún momento quieres coordinar una hora, me escribes.';
