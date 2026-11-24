@@ -172,8 +172,9 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
     <!-- Origen de la visita (anuncio, Instagram, Google…): se guarda solo en
          este navegador y viaja con la reserva (ver src/lib/origen.ts). -->
     <script is:inline>(function(){try{
-      var q=new URLSearchParams(location.search),K=['gclid','gbraid','wbraid','fbclid','utm_source','utm_medium','utm_campaign','utm_term','utm_content'],t={},hay=false,i,v;
+      var q=new URLSearchParams(location.search),K=['gclid','gbraid','wbraid','utm_source','utm_medium','utm_campaign','utm_term','utm_content'],t={},hay=false,i,v;
       for(i=0;i<K.length;i++){v=q.get(K[i]);if(v){t[K[i]]=v.slice(0,200);hay=true;}}
+      var fb=q.get('fbclid');if(fb&&/^[A-Za-z0-9_-]{10,500}$/.test(fb)){var o0=null;try{o0=JSON.parse(localStorage.getItem('vo_origen')||'null');}catch(e){}if(!o0||typeof o0!=='object')o0={};o0.fb={fbclid:fb,ts:Date.now()};localStorage.setItem('vo_origen',JSON.stringify(o0));}
       var r='';try{r=document.referrer?new URL(document.referrer).hostname:'';}catch(e){}
       if(r&&r!==location.hostname&&!/(^|\.)(valentinaorellana\.cl|flow\.cl|webpay\.cl|transbank\.cl)$/.test(r)){t.referrer_host=r;hay=true;}
       if(!hay)return;

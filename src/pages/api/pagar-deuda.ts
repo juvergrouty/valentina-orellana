@@ -87,7 +87,7 @@ export const POST: APIRoute = async ({ request }) => {
     // Nunca bloquea el pago.
     try {
       const o = limpiarOrigen(origen);
-      if ([o.first, o.last].some(t => t?.gclid || t?.gbraid || t?.wbraid)) {
+      if (o.fb || [o.first, o.last].some(t => t?.gclid || t?.gbraid || t?.wbraid)) { // fb: clic desde Meta (conversionesMeta.ts)
         await supabase.from('bookings').update({ origen: o }).in('id', ids).is('origen', null);
       }
     } catch { /* sin origen no pasa nada */ }

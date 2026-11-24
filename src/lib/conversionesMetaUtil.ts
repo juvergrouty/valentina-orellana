@@ -10,13 +10,12 @@
 //   - un identificador con hash y sal (external_id), que no sirve para saber quién es la persona.
 // Nunca: nombre, correo, teléfono, RUT, servicio, modalidad, motivo ni URL de la página.
 // Sin clic de anuncio de Meta no se manda nada (Meta no podría unirlo a ningún anuncio).
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 
 export const EVENTO_META = 'Purchase';
 export const MONEDA = 'CLP';
 /** Meta rechaza eventos con más de 7 días. Se deja un margen de 2 horas. */
 export const VENTANA_MS = 7 * 86400e3 - 2 * 3600e3;
-const SAL = 'valentinaorellana.cl:compra:';
 
 export type ToqueGuardado = {
   gclid?: string; gbraid?: string; wbraid?: string; fbclid?: string;
@@ -26,7 +25,9 @@ export type ToqueGuardado = {
 
 export type OrigenGuardado = {
   canal?: string; first?: ToqueGuardado; last?: ToqueGuardado;
-  manual?: boolean; via?: string; asistente?: boolean; ctwa_clid?: string;
+  manual?: boolean; via?: string; asistente?: boolean; ctwa_clid?: string; clic_de?: string;
+  /** Clic desde Facebook o Instagram (fbclid de la URL), aparte de los toques: ver origen.ts. */
+  fb?: { fbclid?: string; ts?: number } | null;
 } | null | undefined;
 
 // ── Identificadores de clic ───────────────────────────────────────────────────
@@ -40,8 +41,9 @@ export function ctwaDe(o: OrigenGuardado): string | null {
   return o && clicValido(o.ctwa_clid) ? o.ctwa_clid : null;
 }
 
-/** fbclid de la visita al sitio (último toque manda; si no, el primero), con la hora del clic. */
+/** fbclid de la visita al sitio, con la hora del clic. */
 export function fbclidDe(o: OrigenGuardado): { fbclid: string; ts?: number } | null {
+  if (o?.fb && clicValido(o.fb.fbclid)) return { fbclid: o.fb.fbclid, ts: o.fb.ts };
   for (const t of [o?.last, o?.first]) if (t && clicValido(t.fbclid)) return { fbclid: t.fbclid, ts: t.ts };
   return null;
 }
@@ -51,9 +53,13 @@ export function fbcDesde(fbclid: string, clicMs: number): string {
   return `fb.1.${Math.floor(clicMs)}.${fbclid}`;
 }
 
-/** Identificador con sal y hash: el mismo para la misma persona, sin revelar quién es. */
-export function idConHash(persona: string): string {
-  return createHash('sha256').update(SAL + persona.trim().toLowerCase(), 'utf8').digest('hex');
+/**
+ * Identificador con sal secreta y hash (HMAC-SHA256): el mismo para la misma persona, sin revelar
+ * quién es. La sal sale de una llave del servidor (ADMIN_SECRET), no del código: sin ella nadie
+ * puede rehacer el identificador desde una lista de correos.
+ */
+export function idConHash(persona: string, sal: string): string {
+  return createHmac('sha256', `meta-compra:${sal}`).update(persona.trim().toLowerCase(), 'utf8').digest('hex');
 }
 
 /** Llave de persona para "primer pago": correo en minúsculas o, si no hay, el teléfono en dígitos. */
@@ -85,7 +91,7 @@ export const MOTIVO_TEXTO: Record<MotivoSinEnvio, string> = {
 
 export function armarEvento(p: {
   bookingId: string; pagoMs: number; valor: number; origen: OrigenGuardado; persona: string | null;
-  wabaId: string | null; ahoraMs: number;
+  wabaId: string | null; ahoraMs: number; sal: string;
 }): { ok: true; tipo: 'whatsapp' | 'web'; evento: EventoMeta } | { ok: false; motivo: MotivoSinEnvio } {
   if (!p.persona) return { ok: false, motivo: 'sin_persona' };
   if (!(p.valor > 0)) return { ok: false, motivo: 'sin_valor' };
@@ -96,7 +102,7 @@ export function armarEvento(p: {
     event_name: EVENTO_META, event_time, event_id: `pago-${p.bookingId}`,
     custom_data: { value: Math.round(p.valor), currency: MONEDA },
   };
-  const external_id = [idConHash(p.persona)];
+  const external_id = [idConHash(p.persona, p.sal)];
 
   const ctwa = ctwaDe(p.origen);
   if (ctwa) {
@@ -132,31 +138,60 @@ export type Pagada = {
  * completo). Si ese primer pago cubrió varias sesiones (mismo paid_at), el valor es la suma, el
  * evento va con la reserva más antigua y el origen es el primero que traiga un clic de Meta.
  */
-export function primerasSesiones(recientes: Pagada[], historial: Pagada[]): {
-  bookingId: string; persona: string; pagoMs: number; valor: number; origen: OrigenGuardado; ids: string[];
-}[] {
-  const primer = new Map<string, number>();
+export type PrimeraSesion = { bookingId: string; persona: string; pagoMs: number; valor: number; origen: OrigenGuardado; ids: string[]; telefono: string | null };
+
+export function primerasSesiones(recientes: Pagada[], historial: Pagada[]): PrimeraSesion[] {
+  // Un pago anterior cuenta si coincide el correo O el teléfono (en cualquier formato): una persona
+  // que antes reservó con correo y ahora con solo teléfono (asistente, link a una hora) no es nueva.
+  const porCorreo = new Map<string, number>(), porTelefono = new Map<string, number>();
+  const anotar = (m: Map<string, number>, k: string | null, ms: number) => { if (k && (!m.has(k) || ms < m.get(k)!)) m.set(k, ms); };
+  const correo = (e: string | null | undefined) => { const v = String(e ?? '').trim().toLowerCase(); return v.includes('@') ? v : null; };
   for (const h of [...historial, ...recientes]) {
-    const k = llavePersona(h.patient_email, h.patient_phone);
     const ms = Date.parse(h.paid_at);
-    if (!k || !Number.isFinite(ms)) continue;
-    if (!primer.has(k) || ms < primer.get(k)!) primer.set(k, ms);
+    if (!Number.isFinite(ms)) continue;
+    anotar(porCorreo, correo(h.patient_email), ms);
+    anotar(porTelefono, nueveDigitos(h.patient_phone), ms);
   }
-  const grupos = new Map<string, { bookingId: string; persona: string; pagoMs: number; valor: number; origen: OrigenGuardado; ids: string[] }>();
+  const primerPago = (b: Pagada) => Math.min(porCorreo.get(correo(b.patient_email) ?? '') ?? Infinity, porTelefono.get(nueveDigitos(b.patient_phone) ?? '') ?? Infinity);
+  const grupos = new Map<string, PrimeraSesion>();
   const orden = [...recientes].sort((a, b) => Date.parse(a.paid_at) - Date.parse(b.paid_at) || a.id.localeCompare(b.id));
   for (const b of orden) {
     const k = llavePersona(b.patient_email, b.patient_phone);
     const ms = Date.parse(b.paid_at);
-    if (!k || ms !== primer.get(k)) continue; // paciente que ya había pagado antes
+    if (!k || ms !== primerPago(b)) continue; // paciente que ya había pagado antes
     const g = grupos.get(k);
-    if (!g) grupos.set(k, { bookingId: b.id, persona: k, pagoMs: ms, valor: Number(b.amount) || 0, origen: b.origen, ids: [b.id] });
+    if (!g) grupos.set(k, { bookingId: b.id, persona: k, pagoMs: ms, valor: Number(b.amount) || 0, origen: b.origen, ids: [b.id], telefono: b.patient_phone || null });
     else {
       g.valor += Number(b.amount) || 0;
       g.ids.push(b.id);
+      g.telefono ||= b.patient_phone || null;
       if (!ctwaDe(g.origen) && !fbclidDe(g.origen) && (ctwaDe(b.origen) || fbclidDe(b.origen))) g.origen = b.origen;
     }
   }
   return [...grupos.values()];
+}
+
+// ── Clic del anuncio guardado en la conversación del asistente ───────────────────
+/** Últimos 9 dígitos: el mismo teléfono escrito con o sin +56, espacios o guiones. */
+export const nueveDigitos = (t: string | null | undefined): string | null => {
+  const d = String(t ?? '').replace(/\D/g, '');
+  return d.length >= 8 ? d.slice(-9) : null;
+};
+/** Días máximos entre la conversación que empezó en el anuncio y el pago (Meta no atribuye más allá). */
+export const DIAS_CONVERSACION = 28;
+
+/**
+ * Si la reserva no guardó el clic (la agendó Vale desde el panel, o la persona reservó en la web
+ * después de escribir por WhatsApp), se usa el ctwa_clid de su conversación con el asistente, buscado
+ * por teléfono, si esa conversación empezó en un anuncio hace 28 días o menos antes del pago.
+ */
+export function conClicDeConversacion(origen: OrigenGuardado, telefono: string | null, pagoMs: number,
+  conversaciones: Map<string, { ctwa_clid: string; desdeMs: number }>): OrigenGuardado {
+  if (ctwaDe(origen) || fbclidDe(origen)) return origen;
+  const k = nueveDigitos(telefono);
+  const c = k ? conversaciones.get(k) : undefined;
+  if (!c || !clicValido(c.ctwa_clid) || c.desdeMs > pagoMs || c.desdeMs < pagoMs - DIAS_CONVERSACION * 86400e3) return origen;
+  return { ...(origen ?? {}), ctwa_clid: c.ctwa_clid, canal: origen?.canal || 'WhatsApp (anuncio)', clic_de: 'conversación del asistente' } as OrigenGuardado;
 }
 
 // ── Origen de cada pago (revisión diaria de anuncios) ─────────────────────────
@@ -181,7 +216,7 @@ export function clasificarOrigen(o: OrigenGuardado): { grupo: GrupoOrigen; evide
   const detalle = [canal, t?.utm_campaign, t?.utm_content].filter(Boolean).join(' · ');
 
   // ctwa_clid solo existe si la persona tocó un anuncio que abre WhatsApp.
-  if (ctwaDe(o)) return { grupo: 'Anuncio de Meta', evidencia: 'clic del anuncio', detalle };
+  if (ctwaDe(o)) return { grupo: 'Anuncio de Meta', evidencia: 'clic del anuncio', detalle: o?.clic_de ? `${detalle} (clic tomado de ${o.clic_de})` : detalle };
   if (t?.gclid || t?.gbraid || t?.wbraid) return { grupo: 'Anuncio de Google', evidencia: 'clic del anuncio', detalle };
   if (META.test(src) && PAGADO.test(med)) return { grupo: 'Anuncio de Meta', evidencia: 'UTM del anuncio', detalle };
   // fbclid lo pone Meta en todo link que sale de Facebook o Instagram (anuncio o publicación): no confirma anuncio.
@@ -207,15 +242,15 @@ export function comoAgendo(o: OrigenGuardado, b: { notes?: string | null; create
 }
 
 /** ¿La respuesta de Meta dice que la clave o el permiso no sirven? (entonces se apaga hasta corregirlo) */
-// 190 clave vencida o inválida, 102 sesión, 10 y 200–299 permisos. Un 100 (parámetro inválido) es
-// problema de ESE evento, no de la clave: no apaga el resto.
-export function errorDeAcceso(codigo: unknown): boolean {
+// 190 clave vencida o inválida, 102 sesión, 10 y 200–299 permisos, 100/33 el conjunto de datos no
+// existe o la clave no lo ve. Otro 100 (parámetro inválido) es problema de ESE evento: no apaga el resto.
+export function errorDeAcceso(codigo: unknown, subcodigo?: unknown): boolean {
   const c = Number(codigo);
-  return c === 190 || c === 102 || c === 10 || (c >= 200 && c <= 299);
+  return c === 190 || c === 102 || c === 10 || (c >= 200 && c <= 299) || (c === 100 && Number(subcodigo) === 33);
 }
 
 // ── Barrido (la lógica del cron, con la base y Meta inyectadas para poder probarla) ──────────────
-export type ConfigBarrido = { activo: boolean; datasetId: string | null; token: string | null; wabaId: string | null; bloqueo: string | null };
+export type ConfigBarrido = { activo: boolean; datasetId: string | null; token: string | null; wabaId: string | null; bloqueo: string | null; sal: string };
 export type RespuestaEnvio = { ok: true } | { ok: false; acceso: boolean; error: string };
 export type DepsBarrido = {
   config: () => Promise<ConfigBarrido>;
@@ -223,13 +258,18 @@ export type DepsBarrido = {
   recientes: (desdeIso: string) => Promise<Pagada[] | null>;
   /** Pagos anteriores a `antesIso` de esas personas. null = no se pudo leer (entonces no se manda nada). */
   historial: (r: Pagada[], antesIso: string) => Promise<Pagada[] | null>;
-  /** Toma el envío único de la reserva; false si ya se mandó o lo está mandando otro proceso. */
-  reservar: (bookingId: string) => Promise<boolean>;
+  /**
+   * Toma el envío único de la reserva; false si ya se mandó, lo está mandando otro proceso o esa
+   * persona ya tuvo su aviso con otra reserva (si su primera reserva se anuló después, no hay otro).
+   */
+  reservar: (bookingId: string, personaHash: string) => Promise<boolean>;
   terminar: (bookingId: string, ok: boolean, error?: string) => Promise<void>;
   enviar: (evento: EventoMeta) => Promise<RespuestaEnvio>;
   bloquear: (error: string) => Promise<void>;
   aviso: (msg: string, data: Record<string, unknown>) => Promise<void>;
   ahora: () => number;
+  /** ctwa_clid de las conversaciones del asistente, por últimos 9 dígitos del teléfono (vacío si no hay tabla). */
+  conversaciones?: (telefonos9: string[]) => Promise<Map<string, { ctwa_clid: string; desdeMs: number }>>;
 };
 
 export async function barrido(deps: DepsBarrido, hastaMs: number): Promise<{ estado: 'ok' | 'apagado' | 'bloqueado' | 'error'; enviados: number; fallidos: number; sinClic: number }> {
@@ -245,11 +285,15 @@ export async function barrido(deps: DepsBarrido, hastaMs: number): Promise<{ est
   const historial = await deps.historial(recientes, desde);
   if (!historial) return { ...resumen, estado: 'error' }; // ante la duda, un paciente antiguo no cuenta como nuevo
 
-  for (const p of primerasSesiones(recientes, historial)) {
+  const primeras = primerasSesiones(recientes, historial);
+  const sinClic = primeras.filter(p => !ctwaDe(p.origen) && !fbclidDe(p.origen)).map(p => nueveDigitos(p.telefono)).filter(Boolean) as string[];
+  const conv = sinClic.length && deps.conversaciones ? await deps.conversaciones([...new Set(sinClic)]).catch(() => new Map()) : new Map();
+  for (const p of primeras) {
     if (deps.ahora() > hastaMs) break;
-    const r = armarEvento({ ...p, wabaId: cfg.wabaId, ahoraMs: ahora });
+    const origen = conClicDeConversacion(p.origen, p.telefono, p.pagoMs, conv);
+    const r = armarEvento({ ...p, origen, wabaId: cfg.wabaId, ahoraMs: ahora, sal: cfg.sal });
     if (!r.ok) { resumen.sinClic++; continue; }
-    if (!(await deps.reservar(p.bookingId))) continue;
+    if (!(await deps.reservar(p.bookingId, r.evento.user_data.external_id[0]))) continue;
     const res = await deps.enviar(r.evento);
     await deps.terminar(p.bookingId, res.ok, res.ok ? undefined : res.error);
     if (res.ok) { resumen.enviados++; continue; }

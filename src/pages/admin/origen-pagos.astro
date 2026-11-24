@@ -2,9 +2,9 @@
 export const prerender = false;
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
-import { configMeta, estadoEnviosMeta } from '../../lib/conversionesMeta';
+import { configMeta, estadoEnviosMeta, clicsDeConversaciones, historialPagosAntes, salMeta } from '../../lib/conversionesMeta';
 import {
-  primerasSesiones, clasificarOrigen, comoAgendo, armarEvento, MOTIVO_TEXTO, llavePersona,
+  primerasSesiones, clasificarOrigen, comoAgendo, armarEvento, MOTIVO_TEXTO, conClicDeConversacion, nueveDigitos,
   type Pagada, type GrupoOrigen,
 } from '../../lib/conversionesMetaUtil';
 
@@ -26,22 +26,17 @@ const { data, error } = await supabase.from('bookings')
   .order('paid_at', { ascending: false }).limit(500);
 const pagos = (data ?? []) as Fila[];
 
-// Historial anterior de esas personas, para saber cuál es su primera sesión pagada.
-const emails = [...new Set(pagos.map(p => String(p.patient_email ?? '').trim().toLowerCase()).filter(e => e.includes('@')))];
-const telefonos = [...new Set(pagos.filter(p => !String(p.patient_email ?? '').includes('@')).map(p => p.patient_phone).filter(Boolean))] as string[];
-const historial: Pagada[] = [];
-let errorHistorial = false;
-for (const [col, valores] of [['patient_email', emails], ['patient_phone', telefonos]] as const) {
-  if (!valores.length) continue;
-  const { data: h, error: eh } = await supabase.from('bookings').select('id, patient_email, patient_phone, amount, paid_at')
-    .in(col, valores).not('paid_at', 'is', null).gt('amount', 0).neq('status', 'expired').lt('paid_at', desde).limit(1000);
-  if (eh) errorHistorial = true;
-  historial.push(...((h ?? []) as Pagada[]));
-}
-const llaves = new Set(pagos.map(p => llavePersona(p.patient_email, p.patient_phone)));
-const primeras = primerasSesiones(pagos, historial.filter(h => llaves.has(llavePersona(h.patient_email, h.patient_phone))));
+// Todos los pagos anteriores (correo, teléfono y fecha) para saber cuál es la primera sesión pagada de cada persona.
+const historial = await historialPagosAntes(desde);
+const errorHistorial = historial === null;
+const primeras = primerasSesiones(pagos, historial ?? []);
 const primeraDe = new Map<string, (typeof primeras)[number]>();
 for (const p of primeras) for (const id of p.ids) primeraDe.set(id, p);
+
+// Clic del anuncio guardado en la conversación del asistente (si la reserva no lo trae), igual que el barrido.
+const conv = await clicsDeConversaciones([...new Set(pagos.map(p => nueveDigitos(p.patient_phone)).filter(Boolean) as string[])]);
+for (const p of pagos) p.origen = conClicDeConversacion(p.origen, p.patient_phone, Date.parse(p.paid_at), conv);
+for (const p of primeras) p.origen = conClicDeConversacion(p.origen, p.telefono, p.pagoMs, conv);
 
 const meta = await configMeta();
 const envios = await estadoEnviosMeta(primeras.map(p => p.bookingId));
@@ -50,9 +45,9 @@ function avisoMeta(id: string): string {
   const p = primeraDe.get(id);
   if (!p || p.bookingId !== id) return p ? 'Va en el aviso de la primera sesión de este pago' : '—';
   const e = envios.get(id);
-  if (e?.estado === 'hecha') return 'Enviado a Meta';
+  if (e?.estado === 'hecha') return e.prueba ? 'Enviado como prueba (no cuenta; sale de verdad al borrar el código de prueba)' : 'Enviado a Meta';
   if (e) return `No enviado aún (${e.estado}${e.error ? `: ${e.error.slice(0, 80)}` : ''})`;
-  const r = armarEvento({ ...p, wabaId: meta.wabaId, ahoraMs: ahora });
+  const r = armarEvento({ ...p, wabaId: meta.wabaId, ahoraMs: ahora, sal: salMeta() });
   if (!r.ok) return `No aplica: ${MOTIVO_TEXTO[r.motivo]}`;
   return meta.listo ? 'Pendiente (sale en los próximos 5 minutos)' : `Se enviaría, pero está apagado: ${meta.motivo}`;
 }
@@ -93,10 +88,11 @@ const color: Record<GrupoOrigen, string> = {
     <h1 class="text-xl font-semibold mb-1">De dónde vino cada pago</h1>
     <p class="text-sm text-gray-600 mb-4">Cada sesión pagada con el canal por el que llegó la persona. «Sin confirmar» quiere decir que no quedó registro: no lo adivino.</p>
 
-    <nav class="flex gap-2 mb-4 text-sm" aria-label="Período">
+    <nav class="flex flex-wrap gap-2 mb-4 text-sm" aria-label="Período">
       {DIAS.map(d => <a href={`?dias=${d}`} class={`px-3 py-2 rounded border min-h-[44px] inline-flex items-center ${d === dias ? 'bg-gray-900 text-white border-gray-900' : 'bg-white'}`}>Últimos {d} días</a>)}
     </nav>
 
+    {pagos.length >= 500 && <p class="mb-4 p-3 rounded bg-amber-50 text-amber-800 text-sm">Muestro solo los 500 pagos más recientes. Elige un período más corto para verlos todos.</p>}
     {(error || errorHistorial) && <p class="mb-4 p-3 rounded bg-red-50 text-red-800 text-sm">No se pudieron leer todos los pagos. Los números de abajo pueden estar incompletos.</p>}
 
     <p class={`mb-4 p-3 rounded text-sm ${meta.listo ? 'bg-green-50 text-green-800' : 'bg-gray-50 text-gray-700'}`}>
