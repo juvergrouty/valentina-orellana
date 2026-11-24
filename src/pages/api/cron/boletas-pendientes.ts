@@ -11,6 +11,7 @@ import { sincronizarSumUp, anotarRevisionSumUp } from '../../../lib/sumup';
 import { vencerHorasLink } from '../../../lib/horaLink';
 import { revisarTransferenciasEnBanco } from '../../../lib/gmailBanco';
 import { emitirBoletasConfirmadas } from '../../../lib/tareasEnvio';
+import { enviarConversionesMeta } from '../../../lib/conversionesMeta';
 
 export const prerender = false;
 
@@ -134,5 +135,13 @@ export const GET: APIRoute = async ({ request }) => {
     }
   }
 
-  return json({ ok: true, envios, horasVencidas, banco, sumup, pending: results.length, sent: results.filter(r => r.sent).length, results, emisiones, programadas });
+  // Aviso a Meta de cada primera sesión pagada que vino de un anuncio (23 nov 2026, src/lib/conversionesMeta.ts).
+  // Al final y con tiempo propio: apagado si falta la clave; si falla, el cron responde igual.
+  let meta: Awaited<ReturnType<typeof enviarConversionesMeta>> | { error: string } | null = null;
+  const hastaMeta = Math.min(Date.now() + 20_000, inicioCron + 270_000);
+  if (Date.now() < hastaMeta) {
+    meta = await enviarConversionesMeta(hastaMeta).catch((e) => { console.error('[boletas-pendientes] meta:', e); return { error: (e as Error).message }; });
+  }
+
+  return json({ ok: true, envios, horasVencidas, banco, sumup, meta, pending: results.length, sent: results.filter(r => r.sent).length, results, emisiones, programadas });
 };

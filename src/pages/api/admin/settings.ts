@@ -6,7 +6,7 @@ import { esAjusteReservado } from '../../../lib/transcriptor/acceso';
 export const prerender = false;
 
 // Claves boolean: si no vienen en el form → desmarcado → 'false'
-const BOOLEAN_KEYS = ['hora_link_liberar_auto', 'manual_payment_enabled', 'flow_enabled', 'transfer_payment_enabled', 'review_auto_enabled', 'email_confirmation_enabled', 'email_reminder_enabled'];
+const BOOLEAN_KEYS = ['meta_conversiones_activo', 'hora_link_liberar_auto', 'manual_payment_enabled', 'flow_enabled', 'transfer_payment_enabled', 'review_auto_enabled', 'email_confirmation_enabled', 'email_reminder_enabled'];
 
 // GET — obtener todas las settings
 export const GET: APIRoute = async () => {
@@ -33,6 +33,16 @@ export const POST: APIRoute = async ({ request }) => {
     // en /api/admin/transcriptor/ajustes (lista blanca + bitácora + passkey
     // obligatoria); cron_interno_secret y admin_tokens_revocados, nunca.
     if (esAjusteReservado(key)) continue;
+    // Aviso a Meta (23 nov 2026): la clave nunca se muestra en la página, así que el campo llega
+    // vacío; vacío = no cambiar. Una clave nueva quita el bloqueo que dejó una clave rechazada.
+    if (key === 'meta_capi_token') {
+      const v = String(value).trim();
+      if (!v) continue;
+      updates[key] = v;
+      updates['meta_capi_bloqueo'] = '';
+      continue;
+    }
+    if (key === 'meta_dataset_id' || key === 'meta_waba_id') { updates[key] = String(value).replace(/\D/g, ''); continue; }
     updates[key] = String(value);
   }
 

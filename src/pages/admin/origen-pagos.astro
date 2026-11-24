@@ -1,0 +1,139 @@
+---
+export const prerender = false;
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import { supabase } from '../../lib/supabase';
+import { configMeta, estadoEnviosMeta } from '../../lib/conversionesMeta';
+import {
+  primerasSesiones, clasificarOrigen, comoAgendo, armarEvento, MOTIVO_TEXTO, llavePersona,
+  type Pagada, type GrupoOrigen,
+} from '../../lib/conversionesMetaUtil';
+
+// Origen de cada pago (23 nov 2026). Para la revisión diaria de anuncios: cada sesión pagada con
+// de dónde llegó la persona (anuncio de Meta, anuncio de Google, orgánico o sin confirmar), cómo se
+// agendó (web, panel, link a una hora o asistente) y si se le avisó a Meta. Nunca se inventa un
+// origen: sin señal clara queda «Sin confirmar». ?formato=json da lo mismo para leerlo automático.
+
+const DIAS = [7, 14, 30];
+const diasIn = Number(Astro.url.searchParams.get('dias'));
+const dias = DIAS.includes(diasIn) ? diasIn : 14;
+const ahora = Date.now();
+const desde = new Date(ahora - dias * 86400e3).toISOString();
+
+type Fila = Pagada & { patient_name: string | null; session_date: string | null; status: string };
+const { data, error } = await supabase.from('bookings')
+  .select('id, patient_name, patient_email, patient_phone, amount, paid_at, origen, notes, created_by_admin, session_date, status')
+  .not('paid_at', 'is', null).gt('amount', 0).neq('status', 'expired').gte('paid_at', desde)
+  .order('paid_at', { ascending: false }).limit(500);
+const pagos = (data ?? []) as Fila[];
+
+// Historial anterior de esas personas, para saber cuál es su primera sesión pagada.
+const emails = [...new Set(pagos.map(p => String(p.patient_email ?? '').trim().toLowerCase()).filter(e => e.includes('@')))];
+const telefonos = [...new Set(pagos.filter(p => !String(p.patient_email ?? '').includes('@')).map(p => p.patient_phone).filter(Boolean))] as string[];
+const historial: Pagada[] = [];
+let errorHistorial = false;
+for (const [col, valores] of [['patient_email', emails], ['patient_phone', telefonos]] as const) {
+  if (!valores.length) continue;
+  const { data: h, error: eh } = await supabase.from('bookings').select('id, patient_email, patient_phone, amount, paid_at')
+    .in(col, valores).not('paid_at', 'is', null).gt('amount', 0).neq('status', 'expired').lt('paid_at', desde).limit(1000);
+  if (eh) errorHistorial = true;
+  historial.push(...((h ?? []) as Pagada[]));
+}
+const llaves = new Set(pagos.map(p => llavePersona(p.patient_email, p.patient_phone)));
+const primeras = primerasSesiones(pagos, historial.filter(h => llaves.has(llavePersona(h.patient_email, h.patient_phone))));
+const primeraDe = new Map<string, (typeof primeras)[number]>();
+for (const p of primeras) for (const id of p.ids) primeraDe.set(id, p);
+
+const meta = await configMeta();
+const envios = await estadoEnviosMeta(primeras.map(p => p.bookingId));
+
+function avisoMeta(id: string): string {
+  const p = primeraDe.get(id);
+  if (!p || p.bookingId !== id) return p ? 'Va en el aviso de la primera sesión de este pago' : '—';
+  const e = envios.get(id);
+  if (e?.estado === 'hecha') return 'Enviado a Meta';
+  if (e) return `No enviado aún (${e.estado}${e.error ? `: ${e.error.slice(0, 80)}` : ''})`;
+  const r = armarEvento({ ...p, wabaId: meta.wabaId, ahoraMs: ahora });
+  if (!r.ok) return `No aplica: ${MOTIVO_TEXTO[r.motivo]}`;
+  return meta.listo ? 'Pendiente (sale en los próximos 5 minutos)' : `Se enviaría, pero está apagado: ${meta.motivo}`;
+}
+
+const filas = pagos.map(p => {
+  const o = clasificarOrigen(p.origen);
+  return {
+    id: p.id, nombre: p.patient_name ?? '—', pagado: p.paid_at, sesion: p.session_date, monto: Number(p.amount) || 0,
+    primera: primeraDe.has(p.id), grupo: o.grupo, evidencia: o.evidencia, detalle: o.detalle,
+    agendo: comoAgendo(p.origen, p), meta: avisoMeta(p.id),
+  };
+});
+
+const GRUPOS: GrupoOrigen[] = ['Anuncio de Meta', 'Anuncio de Google', 'Orgánico', 'Sin confirmar'];
+const resumen = GRUPOS.map(g => {
+  const deGrupo = filas.filter(f => f.grupo === g);
+  const prim = deGrupo.filter(f => f.primera && primeraDe.get(f.id)?.bookingId === f.id);
+  return { grupo: g, primeras: prim.length, montoPrimeras: prim.reduce((s, f) => s + (primeraDe.get(f.id)?.valor ?? 0), 0), sesiones: deGrupo.length };
+});
+
+if (Astro.url.searchParams.get('formato') === 'json') {
+  return new Response(JSON.stringify({ dias, desde, generado: new Date(ahora).toISOString(), aviso_meta: { listo: meta.listo, motivo: meta.motivo }, error: error?.message ?? (errorHistorial ? 'historial incompleto' : null), resumen, pagos: filas }), {
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
+
+const fmt = (iso: string | null) => iso ? new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+const fecha = (d: string | null) => !d || d === '2099-12-31' ? 'sin fecha' : new Date(`${d}T12:00:00`).toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit' });
+const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+const color: Record<GrupoOrigen, string> = {
+  'Anuncio de Meta': 'bg-blue-50 text-blue-800', 'Anuncio de Google': 'bg-amber-50 text-amber-800',
+  'Orgánico': 'bg-green-50 text-green-800', 'Sin confirmar': 'bg-gray-100 text-gray-700',
+};
+---
+
+<AdminLayout title="Origen de los pagos" current="/admin/origen-pagos">
+  <div class="p-4 sm:p-6 max-w-5xl">
+    <h1 class="text-xl font-semibold mb-1">De dónde vino cada pago</h1>
+    <p class="text-sm text-gray-600 mb-4">Cada sesión pagada con el canal por el que llegó la persona. «Sin confirmar» quiere decir que no quedó registro: no lo adivino.</p>
+
+    <nav class="flex gap-2 mb-4 text-sm" aria-label="Período">
+      {DIAS.map(d => <a href={`?dias=${d}`} class={`px-3 py-2 rounded border min-h-[44px] inline-flex items-center ${d === dias ? 'bg-gray-900 text-white border-gray-900' : 'bg-white'}`}>Últimos {d} días</a>)}
+    </nav>
+
+    {(error || errorHistorial) && <p class="mb-4 p-3 rounded bg-red-50 text-red-800 text-sm">No se pudieron leer todos los pagos. Los números de abajo pueden estar incompletos.</p>}
+
+    <p class={`mb-4 p-3 rounded text-sm ${meta.listo ? 'bg-green-50 text-green-800' : 'bg-gray-50 text-gray-700'}`}>
+      Aviso a Meta: {meta.listo ? 'encendido. Cada primera sesión pagada con clic de anuncio se le avisa sola.' : `apagado (${meta.motivo}).`}
+      {' '}<a href="/admin/configuracion#meta-pagos" class="underline">Configuración</a>
+    </p>
+
+    <h2 class="font-semibold mb-2">Primeras sesiones pagadas, por origen</h2>
+    <div class="overflow-x-auto mb-6">
+      <table class="w-full text-sm border bg-white">
+        <thead class="bg-gray-50"><tr><th class="text-left p-2">Origen</th><th class="text-right p-2">Primeras sesiones</th><th class="text-right p-2">Monto</th><th class="text-right p-2">Sesiones pagadas (todas)</th></tr></thead>
+        <tbody>
+          {resumen.map(r => (
+            <tr class="border-t"><td class="p-2">{r.grupo}</td><td class="p-2 text-right font-semibold">{r.primeras}</td><td class="p-2 text-right">{r.montoPrimeras ? clp(r.montoPrimeras) : '—'}</td><td class="p-2 text-right">{r.sesiones}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="font-semibold mb-2">Cada pago ({filas.length})</h2>
+    {filas.length === 0 && <p class="text-sm text-gray-500">No hay sesiones pagadas en este período.</p>}
+    <ul class="space-y-2">
+      {filas.map(f => (
+        <li class="border rounded bg-white p-3 text-sm">
+          <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <span class="font-medium">{f.nombre}</span>
+            <span class="text-gray-600">{clp(f.monto)} · pagó {fmt(f.pagado)} · sesión {fecha(f.sesion)}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 mt-2">
+            <span class={`px-2 py-0.5 rounded ${color[f.grupo]}`}>{f.grupo}{f.evidencia ? ` · ${f.evidencia}` : ''}</span>
+            <span class="px-2 py-0.5 rounded bg-gray-50 text-gray-700">Agendó por: {f.agendo}</span>
+            {f.primera && <span class="px-2 py-0.5 rounded bg-purple-50 text-purple-800">Primera sesión</span>}
+          </div>
+          {f.detalle && <p class="text-xs text-gray-600 mt-1 break-words">{f.detalle}</p>}
+          {f.primera && <p class="text-xs text-gray-600 mt-1">Meta: {f.meta}</p>}
+        </li>
+      ))}
+    </ul>
+  </div>
+</AdminLayout>

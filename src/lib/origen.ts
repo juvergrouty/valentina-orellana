@@ -5,12 +5,15 @@
 
 export type OrigenTouch = {
   gclid?: string; gbraid?: string; wbraid?: string;
+  // Clic desde Facebook o Instagram (23 nov 2026): lo agrega Meta a TODO link que sale de sus apps,
+  // anuncio o publicación. Sirve para avisarle a Meta el pago (conversionesMeta.ts), no para decidir el canal.
+  fbclid?: string;
   utm_source?: string; utm_medium?: string; utm_campaign?: string; utm_term?: string; utm_content?: string;
   referrer_host?: string; landing_path?: string; ts?: number;
 };
 export type Origen = { canal: string; first: OrigenTouch | null; last: OrigenTouch | null };
 
-const CLAVES = ['gclid', 'gbraid', 'wbraid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'referrer_host', 'landing_path'] as const;
+const CLAVES = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'referrer_host', 'landing_path'] as const;
 
 function limpiarTouch(raw: unknown): OrigenTouch | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;

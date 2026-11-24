@@ -307,6 +307,7 @@ export async function procesarTareas(opts: { bookingIds?: string[]; hastaMs?: nu
       .update({ estado: 'error', ultimo_error: 'el último intento se cortó a la mitad' })
       .eq('estado', 'en_curso').gte('intentos', MAX_INTENTOS).lt('tomada_en', vencida)
       .not('tarea', 'like', 'recordatorio-%')
+      .not('tarea', 'like', 'meta-%') // aviso a Meta (conversionesMeta.ts): tiene su propio barrido
       .select('booking_id, tarea');
     for (const f of (pegadas ?? []) as { booking_id: string; tarea: string }[]) {
       await logError('envios/agotado', `No se pudo completar "${baseTarea(f.tarea)}" de una sesión pagada tras ${MAX_INTENTOS} intentos. Revísalo a mano.`, { bookingId: f.booking_id, tarea: f.tarea });
@@ -317,6 +318,7 @@ export async function procesarTareas(opts: { bookingIds?: string[]; hastaMs?: nu
     .select('id, booking_id, tarea, estado, intentos, tomada_en')
     .in('estado', ['pendiente', 'error', 'en_curso'])
     .not('tarea', 'like', 'recordatorio-%')
+    .not('tarea', 'like', 'meta-%') // aviso a Meta (conversionesMeta.ts): tiene su propio barrido
     .lt('intentos', MAX_INTENTOS)
     .order('creada_en', { ascending: true })
     .limit(100);
