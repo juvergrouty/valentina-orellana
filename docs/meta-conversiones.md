@@ -84,7 +84,7 @@ Código: `src/lib/conversionesMetaUtil.ts` (reglas, probadas), `src/lib/conversi
 
 ## 3. Pruebas
 
-- `src/lib/conversionesMetaUtil.test.ts`: 26 pruebas en el archivo nuevo junto con `origen.test.ts`. Cubren:
+- `src/lib/conversionesMetaUtil.test.ts`: 29 pruebas junto con `origen.test.ts`; suite completa 710 de 710. Cubren:
   - qué viaja y qué no;
   - primera sesión con distintos formatos;
   - plazos;
@@ -106,3 +106,10 @@ Código: `src/lib/conversionesMetaUtil.ts` (reglas, probadas), `src/lib/conversi
 Sin el paso C, solo se avisan los pagos de quienes llegaron al **sitio** desde Facebook o Instagram, que hoy son pocos (los anuncios abren WhatsApp). El valor principal de inmediato es la **medición** en `/admin/origen-pagos`.
 
 Después de publicar, actualizar la tarea `anuncios-revision-diaria` para que lea `/admin/origen-pagos?formato=json&dias=14`.
+
+## 5. Riesgos aceptados (de las dos revisiones independientes)
+
+- **Teléfono compartido o de relleno.** Un teléfono familiar, o uno como 999999999, une a dos personas: una paciente nueva puede quedar como antigua y no se le avisa a Meta. Se acepta, porque es mejor no avisar que avisar dos veces.
+- **El clic de la conversación es por teléfono.** Si dos personas escriben desde el mismo número, el clic del anuncio se atribuye a la que paga.
+- **`/hora/<token>` no reenvía el `fbclid` del link.** Casi nunca lo trae, porque esos links se mandan por WhatsApp.
+- **Lectura del historial.** El historial completo de pagos se lee cada 5 minutos mientras haya pagos en los últimos 7 días. Con el volumen de la consulta son pocas filas.

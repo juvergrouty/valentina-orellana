@@ -17,11 +17,12 @@ import { supabase } from './supabase';
 import { logError, logWarn } from './logger';
 import { reservarEnvioUnico, terminarEnvioUnico } from './tareasEnvio';
 import { secreto } from './secretos';
+import { createHash } from 'node:crypto';
 import { barrido, errorDeAcceso, nueveDigitos, type ConfigBarrido, type EventoMeta, type Pagada, type RespuestaEnvio } from './conversionesMetaUtil';
 
 // Registro en tareas_envio: "meta-compra:<persona>" (o "meta-prueba:<persona>" mientras haya código de
 // prueba, para que esos avisos no cuenten como hechos y salgan de verdad al borrarlo). <persona> son los
-// primeros 16 caracteres del identificador con hash: así una persona tiene un solo aviso aunque su
+// primeros 16 caracteres de un hash de la persona: así una persona tiene un solo aviso aunque su
 // primera reserva se anule después. El prefijo "meta-" lo excluye del cron de envíos (tareasEnvio.ts).
 export const TAREA_META = 'meta-compra';
 export const TAREA_META_PRUEBA = 'meta-prueba';
@@ -109,7 +110,9 @@ export async function enviarConversionesMeta(hastaMs: number) {
       return h;
     },
     reservar: async (id, persona) => {
-      const tarea = `${cfg!.testCode ? TAREA_META_PRUEBA : TAREA_META}:${persona.slice(0, 16)}`;
+      // Nombre del registro: hash SIN la sal (vive solo en la base del sitio), para que cambiar
+      // ADMIN_SECRET no haga reenviar los avisos ya hechos.
+      const tarea = `${cfg!.testCode ? TAREA_META_PRUEBA : TAREA_META}:${createHash('sha256').update(persona, 'utf8').digest('hex').slice(0, 16)}`;
       tareas.set(id, tarea);
       // ¿Esa persona ya tuvo su aviso con otra reserva? Ante la duda (error al leer), no se manda.
       const { data, error } = await supabase.from('tareas_envio').select('booking_id').eq('tarea', tarea).eq('estado', 'hecha').neq('booking_id', id).limit(1);
@@ -157,15 +160,17 @@ export async function clicsDeConversaciones(telefonos9: string[]): Promise<Map<s
 export async function historialPagosAntes(antes: string): Promise<Pagada[] | null> {
   const out: Pagada[] = [];
   const PAGINA = 1000;
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0, desde = 0; i < 60; i++) {
     const { data, error } = await supabase.from('bookings').select('id, patient_email, patient_phone, amount, paid_at')
       .not('paid_at', 'is', null).gt('amount', 0).neq('status', 'expired').lt('paid_at', antes)
-      .order('paid_at', { ascending: true }).order('id', { ascending: true }).range(i * PAGINA, i * PAGINA + PAGINA - 1);
+      .order('paid_at', { ascending: true }).order('id', { ascending: true }).range(desde, desde + PAGINA - 1);
+    desde += (data ?? []).length;
     if (error) return null;
+    // Se termina con una página vacía (no con una corta: el servidor puede devolver menos filas por página).
+    if (!(data ?? []).length) return out;
     out.push(...((data ?? []) as Pagada[]));
-    if ((data ?? []).length < PAGINA) return out;
   }
-  return null; // más de 30.000 pagos: no se puede asegurar quién es nuevo
+  return null; // más de 60 páginas de pagos: no se puede asegurar quién es nuevo
 }
 
 /** Estado del aviso a Meta por reserva (para la página de origen de los pagos). */

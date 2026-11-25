@@ -141,30 +141,38 @@ export type Pagada = {
 export type PrimeraSesion = { bookingId: string; persona: string; pagoMs: number; valor: number; origen: OrigenGuardado; ids: string[]; telefono: string | null };
 
 export function primerasSesiones(recientes: Pagada[], historial: Pagada[]): PrimeraSesion[] {
-  // Un pago anterior cuenta si coincide el correo O el teléfono (en cualquier formato): una persona
-  // que antes reservó con correo y ahora con solo teléfono (asistente, link a una hora) no es nueva.
-  const porCorreo = new Map<string, number>(), porTelefono = new Map<string, number>();
-  const anotar = (m: Map<string, number>, k: string | null, ms: number) => { if (k && (!m.has(k) || ms < m.get(k)!)) m.set(k, ms); };
+  // Una persona = todos los correos y teléfonos (en cualquier formato) que aparecen juntos en alguna
+  // reserva. Así, quien antes reservó con correo y ahora con solo teléfono no es nueva, y un pago que
+  // cubrió una reserva con correo y otra con solo teléfono es UN aviso, no dos.
+  const padre = new Map<string, string>();
+  const raiz = (k: string): string => { let r = k; while (padre.get(r) !== r) r = padre.get(r)!; padre.set(k, r); return r; };
+  const nodo = (k: string) => { if (!padre.has(k)) padre.set(k, k); return k; };
+  const unir = (a: string, b: string) => { const x = raiz(a), y = raiz(b); if (x !== y) padre.set(y, x); };
   const correo = (e: string | null | undefined) => { const v = String(e ?? '').trim().toLowerCase(); return v.includes('@') ? v : null; };
-  for (const h of [...historial, ...recientes]) {
-    const ms = Date.parse(h.paid_at);
-    if (!Number.isFinite(ms)) continue;
-    anotar(porCorreo, correo(h.patient_email), ms);
-    anotar(porTelefono, nueveDigitos(h.patient_phone), ms);
+  const llaves = (b: Pagada) => [correo(b.patient_email) && `e:${correo(b.patient_email)}`, nueveDigitos(b.patient_phone) && `t:${nueveDigitos(b.patient_phone)}`].filter(Boolean) as string[];
+  const todas = [...historial, ...recientes];
+  for (const b of todas) { const ks = llaves(b).map(nodo); for (let i = 1; i < ks.length; i++) unir(ks[0], ks[i]); }
+  const quien = (b: Pagada) => { const ks = llaves(b); return ks.length ? raiz(ks[0]) : null; };
+  const primer = new Map<string, number>();
+  for (const b of todas) {
+    const q = quien(b), ms = Date.parse(b.paid_at);
+    if (q && Number.isFinite(ms) && (!primer.has(q) || ms < primer.get(q)!)) primer.set(q, ms);
   }
-  const primerPago = (b: Pagada) => Math.min(porCorreo.get(correo(b.patient_email) ?? '') ?? Infinity, porTelefono.get(nueveDigitos(b.patient_phone) ?? '') ?? Infinity);
   const grupos = new Map<string, PrimeraSesion>();
   const orden = [...recientes].sort((a, b) => Date.parse(a.paid_at) - Date.parse(b.paid_at) || a.id.localeCompare(b.id));
   for (const b of orden) {
-    const k = llavePersona(b.patient_email, b.patient_phone);
+    const q = quien(b);
     const ms = Date.parse(b.paid_at);
-    if (!k || ms !== primerPago(b)) continue; // paciente que ya había pagado antes
-    const g = grupos.get(k);
-    if (!g) grupos.set(k, { bookingId: b.id, persona: k, pagoMs: ms, valor: Number(b.amount) || 0, origen: b.origen, ids: [b.id], telefono: b.patient_phone || null });
+    if (!q || ms !== primer.get(q)) continue; // paciente que ya había pagado antes
+    const g = grupos.get(q);
+    // persona: la llave de la primera reserva del grupo (estable entre una vuelta del cron y otra).
+    if (!g) grupos.set(q, { bookingId: b.id, persona: llavePersona(b.patient_email, b.patient_phone)!, pagoMs: ms, valor: Number(b.amount) || 0, origen: b.origen, ids: [b.id], telefono: b.patient_phone || null });
     else {
       g.valor += Number(b.amount) || 0;
       g.ids.push(b.id);
       g.telefono ||= b.patient_phone || null;
+      // Con correo manda el correo (misma llave que tendría si hubiera una sola reserva con correo).
+      if (g.persona.startsWith('t:') && correo(b.patient_email)) g.persona = `e:${correo(b.patient_email)}`;
       if (!ctwaDe(g.origen) && !fbclidDe(g.origen) && (ctwaDe(b.origen) || fbclidDe(b.origen))) g.origen = b.origen;
     }
   }
@@ -190,7 +198,7 @@ export function conClicDeConversacion(origen: OrigenGuardado, telefono: string |
   if (ctwaDe(origen) || fbclidDe(origen)) return origen;
   const k = nueveDigitos(telefono);
   const c = k ? conversaciones.get(k) : undefined;
-  if (!c || !clicValido(c.ctwa_clid) || c.desdeMs > pagoMs || c.desdeMs < pagoMs - DIAS_CONVERSACION * 86400e3) return origen;
+  if (!c || !clicValido(c.ctwa_clid) || !Number.isFinite(c.desdeMs) || c.desdeMs > pagoMs || c.desdeMs < pagoMs - DIAS_CONVERSACION * 86400e3) return origen;
   return { ...(origen ?? {}), ctwa_clid: c.ctwa_clid, canal: origen?.canal || 'WhatsApp (anuncio)', clic_de: 'conversación del asistente' } as OrigenGuardado;
 }
 
@@ -262,7 +270,7 @@ export type DepsBarrido = {
    * Toma el envío único de la reserva; false si ya se mandó, lo está mandando otro proceso o esa
    * persona ya tuvo su aviso con otra reserva (si su primera reserva se anuló después, no hay otro).
    */
-  reservar: (bookingId: string, personaHash: string) => Promise<boolean>;
+  reservar: (bookingId: string, persona: string) => Promise<boolean>;
   terminar: (bookingId: string, ok: boolean, error?: string) => Promise<void>;
   enviar: (evento: EventoMeta) => Promise<RespuestaEnvio>;
   bloquear: (error: string) => Promise<void>;
@@ -293,7 +301,7 @@ export async function barrido(deps: DepsBarrido, hastaMs: number): Promise<{ est
     const origen = conClicDeConversacion(p.origen, p.telefono, p.pagoMs, conv);
     const r = armarEvento({ ...p, origen, wabaId: cfg.wabaId, ahoraMs: ahora, sal: cfg.sal });
     if (!r.ok) { resumen.sinClic++; continue; }
-    if (!(await deps.reservar(p.bookingId, r.evento.user_data.external_id[0]))) continue;
+    if (!(await deps.reservar(p.bookingId, p.persona))) continue;
     const res = await deps.enviar(r.evento);
     await deps.terminar(p.bookingId, res.ok, res.ok ? undefined : res.error);
     if (res.ok) { resumen.enviados++; continue; }

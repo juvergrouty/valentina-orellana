@@ -272,10 +272,10 @@ test('Primera sesión: un pago anterior con otro formato de teléfono o con corr
   assert.deepEqual(primerasSesiones(recientes, historial), []);
 });
 
-test('Barrido: el identificador con hash va al registro (un aviso por persona)', async () => {
+test('Barrido: el registro es por persona (un aviso por persona)', async () => {
   const f = falso({ recientes: [reciente('a', 'a@x.cl', { ctwa_clid: CTWA })] });
   await barrido(f.deps, HASTA);
-  assert.deepEqual(f.registro.personas, [idConHash('e:a@x.cl', SAL)]);
+  assert.deepEqual(f.registro.personas, ['e:a@x.cl']);
 });
 
 import { limpiarOrigen, unirOrigen, origenManual } from './origen';
@@ -292,4 +292,26 @@ test('fbclid aparte de los toques: no cambia el canal y llega al aviso', () => {
   assert.equal(unido?.fb?.fbclid, FBCLID);
   assert.equal(unirOrigen(null, { canal: 'x', first: null, last: null, fb: { fbclid: FBCLID } })?.fb?.fbclid, FBCLID);
   assert.equal(fbclidDe(o as never)?.fbclid, FBCLID);
+});
+
+test('Un pago que cubre una reserva con correo y otra con solo teléfono: un solo aviso', () => {
+  const r = primerasSesiones([
+    { ...pago('web', 'p@x.cl', '2026-11-22T12:00:00Z', 65000, { ctwa_clid: CTWA }), patient_phone: '+56 9 1234 5678' },
+    { ...pago('panel', '56912345678', '2026-11-22T12:00:00Z', 65000), patient_email: null },
+  ], []);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].valor, 130000);
+  assert.equal(r[0].persona, 'e:p@x.cl');
+});
+
+test('Persona unida por una reserva antigua: correo de antes + teléfono de ahora', () => {
+  // Antes: correo A y teléfono T en la misma reserva. Ahora: otra reserva solo con T. No es nueva.
+  const r = primerasSesiones([{ ...pago('n', '56912345678', '2026-11-22T12:00:00Z'), patient_email: null }],
+    [{ ...pago('v', 'a@x.cl', '2026-09-01T12:00:00Z'), patient_phone: '9 1234 5678' }]);
+  assert.deepEqual(r, []);
+});
+
+test('Conversación sin fecha válida: no se usa su clic', () => {
+  const conv = new Map([['912345678', { ctwa_clid: CTWA, desdeMs: NaN }]]);
+  assert.equal(conClicDeConversacion(null, '912345678', AHORA, conv), null);
 });
