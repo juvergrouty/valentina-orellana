@@ -113,3 +113,12 @@ Después de publicar, actualizar la tarea `anuncios-revision-diaria` para que le
 - **El clic de la conversación es por teléfono.** Si dos personas escriben desde el mismo número, el clic del anuncio se atribuye a la que paga.
 - **`/hora/<token>` no reenvía el `fbclid` del link.** Casi nunca lo trae, porque esos links se mandan por WhatsApp.
 - **Lectura del historial.** El historial completo de pagos se lee cada 5 minutos mientras haya pagos en los últimos 7 días. Con el volumen de la consulta son pocas filas.
+
+## 6. Revisión en el Administrador de eventos (27 nov 2026, solo lectura, con OK de Vale)
+
+- [V] Categoría del conjunto de datos: **«Estado de salud y bienestar»**. «Configuración de Core: Activada».
+- [V] Lo único que el conjunto de datos recibió en los últimos 30 días es **PageView** (412). Meta descartó Contact, Lead y CompleteRegistration: ni siquiera aparecen.
+- [V] La configuración activa del píxel (27 nov) bloquea solo CompleteRegistration, Contact y Lead. **Purchase se acepta.** Esa lista es la que Meta aplica al conjunto de datos y no distingue país. Los paneles «Administrar categorías» y «Administrar bloqueo de eventos» no abrieron en Chrome (la pestaña no respondía).
+- [V] **El conjunto de datos solo está compartido con la cuenta publicitaria antigua «VQS Anuncios» (1415433016150476)**, no con la que tiene las campañas activas («Vínculos Que Sostienen - Ads», 1721602462450014). Para que esas campañas vean los pagos, hay que compartirlo también con la cuenta activa: Configuración → Contenido compartido → «Compartir con cuenta publicitaria». No cambia anuncios ni presupuesto.
+- [V] «API de conversiones con Meta: Conexión pendiente». Es otra integración de Meta (la puerta de enlace administrada), que quedó a medias. No se tocó y no hace falta.
+- **No se generó la clave.** Meta la muestra una sola vez, y la tarjeta donde se pega todavía no está en el sitio publicado. Se genera recién al publicar, en «Configurar integración directa» → «Configurar sin Dataset Quality API» → «Generar token de acceso».
