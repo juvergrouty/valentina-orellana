@@ -263,7 +263,7 @@ export interface WebhookRecibido {
 export type ActorAuditoria = 'vale' | 'sistema' | 'bot' | 'assemblyai' | 'anthropic' | 'cron';
 export type ResultadoAuditoria = 'ok' | 'denegado' | 'error';
 export type AccionAuditoria =
-  | 'grabar_inicio' | 'grabar_pausa' | 'grabar_continuar' | 'grabar_fin' | 'subida_completa'
+  | 'grabar_inicio' | 'grabar_pausa' | 'grabar_corte' | 'grabar_continuar' | 'grabar_fin' | 'subida_completa'
   | 'bot_lanzar' | 'bot_lobby' | 'bot_admitido' | 'bot_no_admitido' | 'bot_salio' | 'bot_sacar'
   | 'webhook_recibido' | 'transcripcion_guardada' | 'copia_b2'
   | 'borrar_audio' | 'borrar_aai' | 'borrar_batch' | 'borrar_transcripcion'

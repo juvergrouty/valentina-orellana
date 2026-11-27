@@ -14,7 +14,7 @@ import {
   armarPromptResumen, avisoAnexoResumen, contextoSesionAnterior, formatearTranscripcion, lineaEncabezado, PARTE_FIJA_RESUMEN,
   PROMPT_VERSION_RESUMEN, INSTRUCCIONES_RESUMEN_POR_DEFECTO,
 } from './resumen';
-import { armarTranscripcionClara, esTramoHueco, huecosSinPausa, textoHueco } from './hablantes';
+import { armarTranscripcionClara, esTramoHueco, huecosSinPausa, motivoDelHueco, textoHueco } from './hablantes';
 import { crearCifrado } from './cifrado';
 import { bytesDeBytea, columnasContenidoCifrado, conContenidoClaro, leerContenidoResumen } from './resumenCifrado';
 import { normalizarResultado } from './assemblyai';
@@ -230,4 +230,28 @@ test('H13: huecos entre segmentos presenciales sin pausa registrada se marcan; l
   const txt = formatearTranscripcion(clara.segmentos, pausas);
   assert.match(txt, /\[00:01:00\] \[pausa \/ interrupción 01:00–01:30\]/);
   assert.match(txt, /\[Grabación pausada 02:30–05:00\]/);
+});
+
+test('27 nov: el motivo de un corte automático va en la marca del hueco que calza (reloj del teléfono ±30 s)', () => {
+  const segs = [
+    { offset_ms: 0, resultado: res('a', [['hola', 0, 400]], 60) },          // 0–60 s
+    { offset_ms: 90_000, resultado: res('b', [['sigo', 0, 400]], 60) },     // hueco 60–90 s
+  ];
+  // El teléfono anotó el corte a los 62 s y la vuelta a los 91 s (su reloj no calza al milisegundo con el audio).
+  const cortes = [{ desde_ms: 62_000, hasta_ms: 91_000, causa: 'oculta' as const }];
+  assert.equal(motivoDelHueco(60_000, 90_000, cortes), 'se salió de la página o se bloqueó la pantalla');
+  assert.equal(motivoDelHueco(60_000, 90_000, [{ desde_ms: 400_000, hasta_ms: 420_000, causa: 'mute' }]), null, 'un corte lejano no calza');
+  assert.equal(motivoDelHueco(60_000, 90_000, [{ desde_ms: 62_000, hasta_ms: 91_000, causa: 'otra' as never }]), null, 'causa desconocida: sin motivo');
+  assert.equal(textoHueco(60_000, 90_000, 'el iPhone detuvo el micrófono'), '[pausa / interrupción 01:00–01:30: el iPhone detuvo el micrófono]');
+  const clara = armarTranscripcionClara({ grabacion: { origen: 'presencial', tipo: 'pareja', linea_hablantes: null, mapa_hablantes: null, pausas: [], modelo: 'universal-2' }, segmentos: segs, cortes });
+  const marcas = clara.segmentos.filter(esTramoHueco);
+  assert.equal(marcas.length, 1, 'la marca con motivo sigue contando como hueco (no como voz)');
+  assert.equal(marcas[0].texto, '[pausa / interrupción 01:00–01:30: se salió de la página o se bloqueó la pantalla]');
+  // Sin cortes anotados (grabaciones antiguas): igual que antes.
+  const sin = armarTranscripcionClara({ grabacion: { origen: 'presencial', tipo: 'pareja', linea_hablantes: null, mapa_hablantes: null, pausas: [], modelo: 'universal-2' }, segmentos: segs });
+  assert.equal(sin.segmentos.filter(esTramoHueco)[0].texto, '[pausa / interrupción 01:00–01:30]');
+  // El grabador anota el corte, cierra su tramo al seguir y lo manda al terminar.
+  const pagina = readFileSync(new URL('../../components/admin/Grabador.astro', import.meta.url), 'utf8');
+  assert.match(pagina, /\(grab\.cortes \?\?= \[\]\)\.push\(\{ desde_ms: t, hasta_ms: t, causa \}\)/);
+  assert.match(pagina, /cortes: g\.cortes \?\? \[\]/);
 });

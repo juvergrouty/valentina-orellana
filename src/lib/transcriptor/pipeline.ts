@@ -36,7 +36,7 @@ import { elegirModelo } from './reglas';
 import { repararMojibake } from './texto';
 import { borrarTranscriptTrasGuardar, decisionTrasErrorAAI, ErrorAssemblyAI, sanearMensaje, textoErrorDefinitivoAAI } from './assemblyai';
 import { notaRobotSinPermiso } from './consentimiento';
-import { armarTranscripcionClara, esTramoHueco } from './hablantes';
+import { armarTranscripcionClara, esTramoHueco, type CorteGrabacion } from './hablantes';
 import {
   cargarInstrucciones, contextoSesionAnterior, nombreDePila, plantillaDesdeTipo, resumirSesion,
   type Participante, type PeticionResumenCompleta, type ResultadoResumen,
@@ -320,6 +320,21 @@ export function crearPipeline(deps: DepsPipeline): PipelineP6 {
       .eq('grabacion_id', grabacionId).not('subido_at', 'is', null).order('seq', { ascending: true });
     if (error) throw new Error(`segmentos: ${error.message}`);
     return (data ?? []) as SegmentoP6[];
+  }
+
+  /**
+   * Cortes automáticos del grabador presencial con su motivo (bitácora 'grabar_corte', 27 nov). Si no se
+   * pueden leer, la transcripción sale igual, solo sin el motivo en la marca del hueco.
+   */
+  async function cortesDe(g: Pick<Grabacion, 'id' | 'origen'>): Promise<CorteGrabacion[]> {
+    if (g.origen !== 'presencial') return [];
+    try {
+      const { data, error } = await db.from('transcriptor_auditoria').select('detalle')
+        .eq('grabacion_id', g.id).eq('accion', 'grabar_corte').order('at', { ascending: false }).limit(1);
+      if (error || !data?.length) return [];
+      const cortes = (data[0] as { detalle?: { cortes?: unknown } }).detalle?.cortes;
+      return Array.isArray(cortes) ? (cortes as CorteGrabacion[]) : [];
+    } catch { return []; }
   }
 
   async function actualizarGrabacion(id: string, cambios: Record<string, unknown>): Promise<void> {
@@ -988,7 +1003,7 @@ export function crearPipeline(deps: DepsPipeline): PipelineP6 {
       }
       const mapa = mapaPorDefecto(g, (await ajustes()).nombresVale);
       if (mapa !== g.mapa_hablantes) await actualizarGrabacion(g.id, { mapa_hablantes: mapa });
-      const clara = armarTranscripcionClara({ grabacion: { ...g, mapa_hablantes: mapa }, segmentos: resultados });
+      const clara = armarTranscripcionClara({ grabacion: { ...g, mapa_hablantes: mapa }, segmentos: resultados, cortes: await cortesDe(g) });
       // Los tramos-marca de huecos (H13) no cuentan como voz.
       palabras = clara.segmentos.filter((t) => !esTramoHueco(t)).reduce((a, t) => a + (t.texto.trim() ? t.texto.trim().split(/\s+/).length : 0), 0);
       duracionS = clara.duracion_s;

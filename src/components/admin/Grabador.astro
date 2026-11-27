@@ -361,7 +361,9 @@ const { datos } = Astro.props;
   type Candidata = CandidataGrabador;
   type Datos = DatosGrabador;
   interface SegLocal { seq: number; inicioMs: number; finMs: number | null; mime: string; uploadId?: string | null; partes?: Record<number, string>; reiniciar?: boolean; bytes?: number; sha256?: string | null }
-  interface GrabLocal { gid: string; nombre: string; patientId: string | null; etiqueta: string; ruido: boolean; inicioMs: number; finMs: number | null; estado: 'grabando' | 'terminada'; segmentos: SegLocal[]; pausas: { desde_ms: number; hasta_ms: number }[]; vivoMs?: number }
+  interface GrabLocal { gid: string; nombre: string; patientId: string | null; etiqueta: string; ruido: boolean; inicioMs: number; finMs: number | null; estado: 'grabando' | 'terminada'; segmentos: SegLocal[]; pausas: { desde_ms: number; hasta_ms: number }[]; vivoMs?: number;
+    /** Cortes automáticos con el motivo que se mostró (27 nov): van a la bitácora y a la marca del hueco. */
+    cortes?: { desde_ms: number; hasta_ms: number; causa: 'mute' | 'oculta' | 'ended' | 'guardado' }[] }
   interface Trozo { gid: string; seq: number; i: number; t: number; datos: ArrayBuffer }
 
   const D: Datos = JSON.parse(document.getElementById('gr-datos')!.textContent || '{}');
@@ -1096,6 +1098,10 @@ const { datos } = Astro.props;
     if (modo !== 'grabando') return;
     modo = 'interrumpida';
     const hasta = Date.now();
+    if (grab) {
+      const t = hasta - grab.inicioMs;
+      (grab.cortes ??= []).push({ desde_ms: t, hasta_ms: t, causa });
+    }
     $('gr-int-causa').textContent = CAUSAS[causa];
     $('gr-int-hasta').textContent = `Se grabó hasta las ${horaTxt(hasta)}. Toca para seguir: el resto se agrega a la misma sesión.`;
     pantalla('gr-int');
@@ -1111,6 +1117,7 @@ const { datos } = Astro.props;
       modo = 'grabando';
       await empezarSegmento();
       if (veniaDePausa) { const p = grab.pausas[grab.pausas.length - 1]; if (p && p.hasta_ms === p.desde_ms) p.hasta_ms = Date.now() - grab.inicioMs; await guardarGrab(grab); }
+      else { const c = grab.cortes?.[grab.cortes.length - 1]; if (c && c.hasta_ms === c.desde_ms) { c.hasta_ms = Date.now() - grab.inicioMs; await guardarGrab(grab); } }
       pantalla('gr-rec'); anunciar('Grabando de nuevo.'); pedirWakeLock();
     } catch (e) {
       modo = veniaDePausa ? 'pausa' : 'interrumpida';
@@ -1309,7 +1316,7 @@ const { datos } = Astro.props;
     const dur = Math.round(g.segmentos.reduce((a, s) => a + ((s.finMs ?? s.inicioMs) - s.inicioMs), 0) / 1000);
     const f = await postJson('/api/admin/transcriptor/grabacion-finalizar', {
       grabacion_id: g.gid, lugar_con_ruido: g.ruido, inicio_at: new Date(g.inicioMs).toISOString(),
-      fin_at: new Date(finGrabacionMs(g)).toISOString(), duracion_seg: dur, pausas: g.pausas, segmentos,
+      fin_at: new Date(finGrabacionMs(g)).toISOString(), duracion_seg: dur, pausas: g.pausas, cortes: g.cortes ?? [], segmentos,
     });
     if (f.status === 409 && typeof f.data.reintentar_seq === 'number') {
       const s = g.segmentos.find((x) => x.seq === f.data.reintentar_seq);

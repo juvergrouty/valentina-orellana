@@ -327,8 +327,35 @@ export const HUECO_MINIMO_MS = 5_000;
 /** Prefijo de los tramos-marca (sin hablante). */
 export const PREFIJO_HUECO = '[pausa / interrupción';
 
-export function textoHueco(desdeMs: number, hastaMs: number): string {
-  return `${PREFIJO_HUECO} ${formatearTiempo(desdeMs)}–${formatearTiempo(hastaMs)}]`;
+export function textoHueco(desdeMs: number, hastaMs: number, motivo?: string | null): string {
+  return `${PREFIJO_HUECO} ${formatearTiempo(desdeMs)}–${formatearTiempo(hastaMs)}${motivo ? `: ${motivo}` : ''}]`;
+}
+
+/**
+ * Corte automático del grabador presencial (27 nov 2026): el iPhone cortó el micrófono y el grabador anotó
+ * el motivo que mostró en pantalla (Grabador.astro, interrumpir). Tiempos desde el inicio de la grabación.
+ */
+export type CausaCorte = 'mute' | 'oculta' | 'ended' | 'guardado';
+export interface CorteGrabacion { desde_ms: number; hasta_ms: number; causa: CausaCorte }
+export const MOTIVO_CORTE: Record<CausaCorte, string> = {
+  mute: 'otra app o una llamada tomó el micrófono',
+  oculta: 'se salió de la página o se bloqueó la pantalla',
+  ended: 'el iPhone detuvo el micrófono',
+  guardado: 'el teléfono no pudo guardar el audio',
+};
+/** Margen para calzar un corte (reloj del teléfono) con un hueco (tiempos del audio). */
+export const MARGEN_CORTE_MS = 30_000;
+
+/** Motivo del corte que calza con el hueco [desde, hasta] (el de mayor cruce, con margen), o null. */
+export function motivoDelHueco(desdeMs: number, hastaMs: number, cortes: readonly CorteGrabacion[] = []): string | null {
+  let mejor: CorteGrabacion | null = null, cruceMejor = -Infinity;
+  for (const c of cortes) {
+    if (!MOTIVO_CORTE[c.causa]) continue;
+    const fin = Math.max(c.hasta_ms, c.desde_ms);
+    const cruce = Math.min(hastaMs, fin + MARGEN_CORTE_MS) - Math.max(desdeMs, c.desde_ms - MARGEN_CORTE_MS);
+    if (cruce >= 0 && cruce > cruceMejor) { mejor = c; cruceMejor = cruce; }
+  }
+  return mejor ? MOTIVO_CORTE[mejor.causa] : null;
 }
 
 export function esTramoHueco(t: Pick<TramoTranscrito, 'hablante' | 'texto'>): boolean {
@@ -393,13 +420,15 @@ export function armarTranscripcionClara(params: {
   grabacion: Parameters<UnirTranscripcion>[0]['grabacion'] & Pick<Grabacion, 'modelo'>;
   segmentos: { offset_ms: number; resultado: ResultadoTranscripcion }[];
   modelo?: ModeloTranscripcion;
+  /** Cortes automáticos con su motivo (bitácora 'grabar_corte'): se agregan a la marca del hueco. */
+  cortes?: readonly CorteGrabacion[];
 }): TranscripcionClara {
   const voz = unirTranscripcion({ grabacion: params.grabacion, segmentos: params.segmentos });
   // H13: huecos (interrupciones) como tramos-marca sin hablante, solo si hubo voz.
   const huecos = voz.length
     ? huecosSinPausa(params.grabacion.origen, params.segmentos.filter((s) => s.resultado.status === 'completed'), params.grabacion.pausas ?? [])
     : [];
-  const tramos = [...voz, ...huecos.map((h) => ({ inicio_ms: h.desde_ms, fin_ms: h.hasta_ms, hablante: '', texto: textoHueco(h.desde_ms, h.hasta_ms) }))]
+  const tramos = [...voz, ...huecos.map((h) => ({ inicio_ms: h.desde_ms, fin_ms: h.hasta_ms, hablante: '', texto: textoHueco(h.desde_ms, h.hasta_ms, motivoDelHueco(h.desde_ms, h.hasta_ms, params.cortes)) }))]
     .sort((a, b) => a.inicio_ms - b.inicio_ms);
   const fin = Math.max(
     0,

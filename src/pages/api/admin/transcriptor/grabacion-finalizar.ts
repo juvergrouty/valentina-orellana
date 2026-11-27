@@ -4,6 +4,7 @@ import { auditar } from '../../../../lib/transcriptor/auditoria';
 import { motivoVisible, verificarGrabacion, textoMotivo } from '../../../../lib/transcriptor/consentimiento';
 import { soltar, tomar, transicionar } from '../../../../lib/transcriptor/estados';
 import { elegirModelo } from '../../../../lib/transcriptor/reglas';
+import { MOTIVO_CORTE, type CorteGrabacion } from '../../../../lib/transcriptor/hablantes';
 import { bytesObjeto, completarMultiparte, esSubidaInexistente, R2NoConfiguradoError, type ParteSubida } from '../../../../lib/transcriptor/multiparte';
 import { almacenamiento, assemblyai } from '../../../../lib/transcriptor/dependencias-p4';
 import { esUuid, guardiaPanel, json, leerJson, safeAddr } from '../../../../lib/transcriptor/peticion';
@@ -25,6 +26,7 @@ export const prerender = false;
 //   Solo lectura: no cambia nada. Igual, subida-url y finalizar lo vuelven a verificar antes de aceptar audio.
 //
 // Cuerpo: { grabacion_id, lugar_con_ruido, inicio_at, fin_at, duracion_seg, pausas: [{desde_ms,hasta_ms}],
+//   cortes?: [{desde_ms,hasta_ms,causa}] (27 nov: motivo de cada corte automático → bitácora 'grabar_corte'),
 //           segmentos: [{ seq, upload_id, partes: [{n, etag}], bytes, sha256, offset_ms, duracion_ms }] }
 
 const YA_SUBIDA: EstadoGrabacion[] = ['subida', 'transcribiendo', 'transcrita', 'resumiendo', 'lista', 'sin_audio'];
@@ -56,6 +58,14 @@ function leerSegmentos(x: unknown): SegDeclarado[] | null {
     });
   }
   return out;
+}
+
+/** Cortes automáticos (27 nov): el motivo que mostró el grabador. Solo tiempos y un código, sin contenido. */
+function leerCortes(x: unknown): CorteGrabacion[] {
+  if (!Array.isArray(x)) return [];
+  return (x as Record<string, unknown>[]).slice(0, 200)
+    .map((c) => ({ desde_ms: entero(c?.desde_ms, 0, 24 * 3600_000), hasta_ms: entero(c?.hasta_ms, 0, 24 * 3600_000), causa: c?.causa }))
+    .filter((c): c is CorteGrabacion => c.desde_ms !== null && c.hasta_ms !== null && typeof c.causa === 'string' && c.causa in MOTIVO_CORTE);
 }
 
 function leerPausas(x: unknown): PausaGrabacion[] {
@@ -174,6 +184,10 @@ export const POST: APIRoute = async (ctx) => {
       grabacionId, patientId: g.patient_id, request, clientAddress,
       detalle: { segmentos: declarados.length, bytes: declarados.reduce((a, d) => a + d.bytes, 0), duracion_seg: cambios.duracion_seg, modelo: decision.modelo, ruido: lugarConRuido },
     });
+    const cortes = leerCortes(body.cortes);
+    if (cortes.length) {
+      await auditar('vale', 'grabar_corte', { grabacionId, patientId: g.patient_id, request, clientAddress, detalle: { cortes } });
+    }
     if (pausas.length) {
       await auditar('vale', 'grabar_pausa', { grabacionId, patientId: g.patient_id, request, clientAddress, detalle: { pausas: pausas.length } });
     }
