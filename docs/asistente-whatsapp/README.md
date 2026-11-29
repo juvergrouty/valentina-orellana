@@ -89,11 +89,12 @@ Meta solo deja conectar con coexistencia a través de un **Solution Partner o Te
 - Enviar: `src/lib/whatsapp.ts` usa `https://api.kapso.ai/meta/whatsapp/v24.0` con `X-API-Key: KAPSO_API_KEY` cuando no hay conexión propia de Meta y están guardados los ids del número (`kapso_phone_number_id`, `kapso_waba_id`, en el panel del asistente).
 - El link de una sola hora (`src/lib/horaLink.ts`) ya está conectado en `conectarHoraLink.ts`.
 
-**Sin confirmar en la documentación de Kapso:**
+**Respuesta del soporte de Kapso (29 nov 2026, correo de support@kap.so):**
 
-- Que el aviso tipo meta incluya `smb_message_echoes` (lo que Vale escribe desde la app). Sin eso el asistente no se calla cuando ella contesta. **Prueba obligatoria en Modo prueba antes de encender** (está en el panel).
-- Que el `referral` con `ctwa_clid` llegue igual (debería, porque es el aviso de Meta sin cambios).
-- Cuántos días guarda Kapso los mensajes (Ley 21.719: preguntar y ajustar al mínimo).
+- Coexistencia disponible en Chile en todos los planes, incluido Pro. Meta revisa la elegibilidad de cada número. Compartir el historial se decide al conectar y no se puede cambiar: **no compartirlo** (minimización, Ley 21.719).
+- El aviso tipo meta reenvía el aviso de Meta sin cambios, con `smb_message_echoes` y `referral` con `ctwa_clid`. Igual se hace la prueba en Modo prueba antes de encender.
+- Por defecto guardan todo mientras el proyecto exista. En Pro: Project settings → Message retention (30 o 90 días, 6 o 12 meses, o personalizado). Se borran las conversaciones cerradas; reducirlo tarda 48 h. Poner el mínimo posible.
+- El DPA es parte de sus Términos y se aplica solo, sin firma aparte. Permite tratar los datos en Estados Unidos, Chile y otros países. Datos de salud no HIPAA permitidos. Si cumple la Ley 21.719 lo decide Vale con su abogado.
 
 **Lo que cambia con la coexistencia:**
 
@@ -107,9 +108,9 @@ Plan C si Kapso no sirve: un segundo número solo en la API (un chip de unos $3.
 
 Los pasos están en el panel, en «Pasos para que lleguen los mensajes (Kapso)».
 
-1. Preguntar a Kapso: coexistencia en el plan Pro, si el aviso tipo meta trae lo que ella escribe desde la app, y cuántos días guarda los mensajes.
+1. Listo (29 nov): Kapso respondió. Al conectar, no compartir el historial y poner la retención al mínimo.
 2. Aprobar la lista de palabras de riesgo y los textos fijos (en el panel).
-3. Aceptar el DPA de Kapso y confirmar las condiciones comerciales y el DPA en la consola de Anthropic.
+3. El DPA de Kapso se acepta con sus Términos. Confirmar las condiciones comerciales y el DPA en la consola de Anthropic.
 4. Aprobar la política de privacidad, versión 7 (agregar a Kapso como proveedor y poner la fecha de vigencia).
 5. Aprobar unir esta rama a main (publica el sitio).
 6. Aplicar las migraciones 0028 (si falta) y 0029 en el editor SQL de Supabase y crear el job de pg_cron que está comentado al final de 0029.

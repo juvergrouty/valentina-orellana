@@ -234,7 +234,8 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
       <ol class="list-decimal pl-5 space-y-1">
         <li>Respalda tus chats en la app WhatsApp Business (Configuración → Chats → Copia de seguridad).</li>
         <li>Crea tu cuenta en kapso.ai con el plan Pro (US$25 al mes; el gratis cuenta 2.000 mensajes al mes, entrantes y salientes, y no alcanza). La contraseña y el código del correo los pones tú.</li>
-        <li>En Kapso, elige «Conectar WhatsApp Business App», entra con Facebook, acepta los permisos y escanea el código QR con tu app. Acepta compartir el historial.</li>
+        <li>En Kapso, elige «Conectar WhatsApp Business App», entra con Facebook, acepta los permisos y escanea el código QR con tu app. Cuando pregunte si compartir el historial de chats, elige <strong>no compartir</strong>: el asistente no lo necesita, son chats de pacientes y esa decisión no se puede cambiar después.</li>
+        <li>En Kapso, Project settings → Message retention: elige el plazo personalizado más corto que deje (ideal 7 días, como el sitio; si no, 30 días).</li>
         <li>En Kapso, abre tu número y copia el «Phone number ID» (y el id de la cuenta de WhatsApp Business, si aparece). Pégalos aquí:
           <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2 my-2">
             <input type="hidden" name="accion" value="kapso" />
