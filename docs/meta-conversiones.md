@@ -122,3 +122,10 @@ Después de publicar, actualizar la tarea `anuncios-revision-diaria` para que le
 - [V] **El conjunto de datos solo está compartido con la cuenta publicitaria antigua «VQS Anuncios» (1415433016150476)**, no con la que tiene las campañas activas («Vínculos Que Sostienen - Ads», 1721602462450014). Para que esas campañas vean los pagos, hay que compartirlo también con la cuenta activa: Configuración → Contenido compartido → «Compartir con cuenta publicitaria». No cambia anuncios ni presupuesto.
 - [V] «API de conversiones con Meta: Conexión pendiente». Es otra integración de Meta (la puerta de enlace administrada), que quedó a medias. No se tocó y no hace falta.
 - **No se generó la clave.** Meta la muestra una sola vez, y la tarjeta donde se pega todavía no está en el sitio publicado. Se genera recién al publicar, en «Configurar integración directa» → «Configurar sin Dataset Quality API» → «Generar token de acceso».
+
+## 7. Publicado (29 nov 2026, con OK de Vale: «si a los 2»)
+
+- En `main` desde el commit `e6bb7c3`. En vivo: la región sigue siendo pdx1, `/admin/origen-pagos` pide iniciar sesión, la portada guarda `vo_origen.fb` sin crear un toque nuevo y no hay errores en la consola. El aviso queda **apagado** hasta que estén el interruptor, el id del conjunto de datos y la clave.
+- Meta: el conjunto de datos 5567168393508475 se conectó a la cuenta publicitaria «Vínculos Que Sostienen - Ads» (Configuración del negocio → Conjuntos de datos → Activos conectados). La cuenta «VQS Anuncios» sigue conectada; no se tocó nada más.
+- Ya existe un «Conversions API System User» con acceso parcial al conjunto de datos, creado antes. La clave nueva se genera en Administrador de eventos → Configuración → «Configurar integración directa» → «Configurar sin Dataset Quality API» → «Generar token de acceso», y Vale la pega en el panel, en Configuración → «Meta: avisar los pagos que vienen de anuncios», junto con el id 5567168393508475.
+- **Pendiente:** la revisión visual de Configuración y de `/admin/origen-pagos` con la sesión de Vale iniciada (en celular y computador).
