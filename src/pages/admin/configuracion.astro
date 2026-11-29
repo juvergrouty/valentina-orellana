@@ -4,6 +4,10 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
 import { secreto } from '../../lib/secretos';
 import { ADMIN_EMAIL_FALLBACK } from '../../lib/email';
+import { retencionHoras as retencionHorasDe, RETENCION_HORAS_MIN, RETENCION_HORAS_MAX } from '../../lib/horaLinkUtil';
+import { CLAVE_RETENCION } from '../../lib/horaLink';
+import { CLAVE_REMITENTE } from '../../lib/gmailBanco';
+import { configMeta } from '../../lib/conversionesMeta';
 
 // Cargar settings actuales
 const { data: rows } = await supabase.from('settings').select('key, value');
@@ -21,6 +25,14 @@ const googleEmail    = settings['google_user_email'] ?? null;
 const googleName     = settings['google_user_name'] ?? null;
 const googleCalName  = settings['google_calendar_name'] ?? null;
 const googleConnected = !!googleEmail;
+
+// Link a una hora (22 nov 2026, src/lib/horaLink.ts) y revisión de transferencias en Gmail (gmailBanco.ts).
+const retencionHoras = retencionHorasDe(settings[CLAVE_RETENCION]);
+const gmailCorreo = settings['gmail_user_email'] || null;
+const gmailOk = !!settings['gmail_refresh_token'];
+const gmailStatus = Astro.url.searchParams.get('gmail');
+// Aviso a Meta de primeras sesiones pagadas (23 nov 2026, src/lib/conversionesMeta.ts). La clave nunca se muestra.
+const meta = await configMeta();
 
 const googleStatus = Astro.url.searchParams.get('google');
 const saved = Astro.url.searchParams.get('saved') === '1';
@@ -48,6 +60,9 @@ const agwFullForEmit = (agwTokenEnv || !!settings['apigateway_apikey'])
   {googleStatus === 'connected'    && <div class="alert-success">✓ Google Calendar conectado correctamente.</div>}
   {googleStatus === 'disconnected' && <div class="alert-success">Google Calendar desconectado.</div>}
   {googleStatus === 'error'        && <div class="alert-error">Error al conectar con Google. Intenta nuevamente.</div>}
+  {gmailStatus === 'connected'     && <div class="alert-success">✓ Gmail conectado: ya reviso ahí los avisos del banco de cada transferencia.</div>}
+  {gmailStatus === 'disconnected'  && <div class="alert-success">Gmail desconectado. Las transferencias quedan en el Inicio para que las revises tú.</div>}
+  {gmailStatus === 'error'         && <div class="alert-error">No se pudo conectar Gmail. Intenta nuevamente.</div>}
 
   <form method="POST" action="/api/admin/settings" style="display:flex;flex-direction:column;gap:1.5rem;max-width:520px;">
     <input type="hidden" name="_bool_form" value="1" />
@@ -272,6 +287,60 @@ const agwFullForEmit = (agwTokenEnv || !!settings['apigateway_apikey'])
       </div>
     </div>
 
+    <!-- Link a una hora (22 nov 2026) -->
+    <div class="card">
+      <p class="label" style="margin-bottom:0.75rem;">Link a una hora</p>
+      <p style="font-size:0.82rem;color:var(--stone);margin-bottom:1rem;line-height:1.5;">
+        Cuando agendas con «Link a esta hora», la hora queda guardada para esa persona. Si no paga dentro
+        de este plazo, le mando un recordatorio y te aviso en el Inicio; la hora sigue guardada hasta que tú decidas.
+      </p>
+      <label class="label" for="cfg-retencion" style="display:block;margin-bottom:0.3rem;">Horas que se guarda la hora sin pagar</label>
+      <input id="cfg-retencion" type="number" name={CLAVE_RETENCION} value={String(retencionHoras)} min={RETENCION_HORAS_MIN} max={RETENCION_HORAS_MAX} step="0.5" inputmode="decimal" style="max-width:8rem;" />
+      <p style="font-size:0.72rem;color:var(--stone);margin-top:0.3rem;">Por defecto 24. Entre {RETENCION_HORAS_MIN} y {RETENCION_HORAS_MAX} horas.</p>
+      <label style="display:flex;align-items:flex-start;gap:0.5rem;margin-top:1rem;font-size:0.82rem;cursor:pointer;min-height:44px;">
+        <input type="checkbox" name="hora_link_liberar_auto" value="true" checked={settings['hora_link_liberar_auto'] === 'true'} style="width:auto;margin-top:0.2rem;" />
+        <span>Liberar sola la hora al vencer el plazo <span style="display:block;font-size:0.72rem;color:var(--stone);margin-top:0.15rem;">Apagado: la hora sigue guardada y decides tú. Encendido: se libera, se borra de tu calendario y te aviso. Si después la pagan igual, el pago se acepta y te aviso.</span></span>
+      </label>
+    </div>
+
+    <!-- Aviso a Meta de primeras sesiones pagadas (23 nov 2026, src/lib/conversionesMeta.ts) -->
+    <div class="card" id="meta-pagos">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.75rem;">
+        <p class="label" style="margin:0;">Meta: avisar los pagos que vienen de anuncios</p>
+        {meta.listo
+          ? <span style="font-size:0.72rem;background:#f0fdf4;color:var(--green);border:1px solid #86efac;padding:0.2rem 0.6rem;border-radius:99px;font-weight:600;white-space:nowrap;">● Encendido</span>
+          : <span style="font-size:0.72rem;background:var(--warm);color:var(--stone);border:1px solid var(--dust);padding:0.2rem 0.6rem;border-radius:99px;white-space:nowrap;">○ Apagado</span>}
+      </div>
+      <p style="font-size:0.82rem;color:var(--stone);margin-bottom:1rem;line-height:1.5;">
+        Cuando alguien que llegó por un anuncio paga su primera sesión, le aviso a Meta solo el monto y un
+        código del clic del anuncio. Nunca el nombre, el teléfono, el correo ni nada de la sesión. Así los anuncios
+        aprenden a traer personas que pagan.
+      </p>
+      {!meta.listo && <p style="font-size:0.78rem;color:var(--ink);background:var(--sand);padding:0.6rem 0.8rem;border-radius:var(--radius);margin-bottom:1rem;">Por qué está apagado: {meta.motivo}.</p>}
+      <label style="display:flex;align-items:flex-start;gap:0.5rem;font-size:0.82rem;cursor:pointer;min-height:44px;">
+        <input type="checkbox" name="meta_conversiones_activo" value="true" checked={meta.activo} style="width:auto;margin-top:0.2rem;" />
+        <span>Avisar a Meta <span style="display:block;font-size:0.72rem;color:var(--stone);margin-top:0.15rem;">Aunque esté marcado, no se envía nada mientras falten los dos datos de abajo.</span></span>
+      </label>
+      <label class="label" for="cfg-meta-dataset" style="display:block;margin:0.75rem 0 0.3rem;">Id del conjunto de datos (Administrador de eventos)</label>
+      <input id="cfg-meta-dataset" type="text" name="meta_dataset_id" value={meta.datasetId ?? ''} inputmode="numeric" placeholder="Solo números" autocomplete="off" />
+      <label class="label" for="cfg-meta-via" style="display:block;margin:0.75rem 0 0.3rem;">Por dónde se envía</label>
+      <select id="cfg-meta-via" name="meta_capi_via">
+        <option value="meta" selected={meta.via === 'meta'}>Directo a Meta (clave del Administrador de eventos)</option>
+        <option value="kapso" selected={meta.via === 'kapso'}>Por Kapso (clave de Kapso; para los anuncios que abren WhatsApp)</option>
+      </select>
+      <label class="label" for="cfg-meta-token" style="display:block;margin:0.75rem 0 0.3rem;">Clave de la API de conversiones (o de Kapso)</label>
+      <input id="cfg-meta-token" type="password" name="meta_capi_token" value="" placeholder={meta.hayToken ? 'Guardada. Pega una nueva solo para cambiarla' : 'Pégala aquí'} autocomplete="off" />
+      <details style="margin-top:0.75rem;font-size:0.78rem;color:var(--stone);">
+        <summary style="cursor:pointer;min-height:44px;display:flex;align-items:center;">Opciones de prueba y de WhatsApp</summary>
+        <label class="label" for="cfg-meta-test" style="display:block;margin:0.5rem 0 0.3rem;">Código de eventos de prueba (opcional)</label>
+        <input id="cfg-meta-test" type="text" name="meta_capi_test_code" value={meta.testCode ?? ''} placeholder="TEST12345" autocomplete="off" />
+        <p style="font-size:0.72rem;margin-top:0.3rem;">Con este código los avisos solo aparecen en «Probar eventos» y no cuentan para los anuncios. Bórralo para que cuenten.</p>
+        <label class="label" for="cfg-meta-waba" style="display:block;margin:0.75rem 0 0.3rem;">Id de la cuenta de WhatsApp Business (opcional)</label>
+        <input id="cfg-meta-waba" type="text" name="meta_waba_id" value={meta.wabaId ?? ''} inputmode="numeric" placeholder="Se toma de la conexión de WhatsApp si existe" autocomplete="off" />
+      </details>
+      <p style="font-size:0.75rem;margin-top:0.75rem;"><a href="/admin/origen-pagos" style="color:var(--forest);">Ver de dónde vino cada pago →</a></p>
+    </div>
+
     <!-- Google Calendar -->
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;">
@@ -326,7 +395,43 @@ const agwFullForEmit = (agwTokenEnv || !!settings['apigateway_apikey'])
       )}
     </div>
 
-    <!-- WhatsApp Business (Coexistence) -->
+    <!-- Gmail: avisos del banco de cada transferencia (22 nov 2026, src/lib/gmailBanco.ts) -->
+    <div class="card" id="gmail-banco">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:1rem;flex-wrap:wrap;">
+        <p class="label" style="margin:0;">Revisar transferencias en tu correo</p>
+        {gmailOk
+          ? <span style="font-size:0.72rem;background:#f0fdf4;color:var(--green);border:1px solid #86efac;padding:0.2rem 0.6rem;border-radius:99px;font-weight:600;">● Conectado</span>
+          : <span style="font-size:0.72rem;background:var(--warm);color:var(--stone);border:1px solid var(--dust);padding:0.2rem 0.6rem;border-radius:99px;">○ No conectado</span>}
+      </div>
+      <p style="font-size:0.82rem;color:var(--stone);margin-bottom:1rem;line-height:1.5;">
+        Cuando alguien paga por transferencia y sube el comprobante, la sesión queda pagada y le llega todo al instante.
+        La boleta espera a que el correo de tu banco confirme el dinero: busco el aviso con el mismo monto, el nombre y la fecha.
+        Si lo encuentro, emito la boleta. Si no, te aviso en el Inicio y la boleta no sale hasta que tú lo revises.
+        Solo leo tu correo para esto: no envío, no borro y no guardo el texto de ningún correo.
+      </p>
+      {gmailOk ? (
+        <div>
+          <p style="font-size:0.82rem;margin-bottom:0.75rem;">Conectado con <strong>{gmailCorreo}</strong>.</p>
+          <p style="font-size:0.78rem;color:var(--stone);margin:0 0 0.75rem;line-height:1.5;">El aviso no te lo manda tu banco: te lo manda el banco de quien te paga (BancoEstado, BCI, Banco de Chile, Santander, Scotiabank, Itaú, Falabella, Mercado Pago y los demás de Chile). Ya los reviso todos. Solo emito la boleta sola si Google confirma que el correo viene de verdad de ese banco; si no, te lo muestro en el Inicio y decides tú.</p>
+          <label class="label" for="cfg-banco-remitente" style="display:block;margin-bottom:0.3rem;">Otro banco que no esté en la lista (opcional)</label>
+          <input id="cfg-banco-remitente" type="text" name={CLAVE_REMITENTE} value={settings[CLAVE_REMITENTE] ?? ''} placeholder="Ejemplo: bancoXYZ.cl" style="max-width:16rem;" />
+          <p style="font-size:0.72rem;color:var(--stone);margin:0.3rem 0 1rem;line-height:1.5;">Si te llega un aviso de un banco que no reconozco, escribe aquí su dominio (lo que va después de la @).</p>
+          <button type="button" id="btn-gmail-disconnect" class="btn btn-outline btn-sm">Desconectar Gmail</button>
+        </div>
+      ) : (
+        <div>
+          <a href="/api/admin/google/auth?gmail=1" class="btn btn-dark">Conectar Gmail (solo lectura)</a>
+          <p style="font-size:0.75rem;color:var(--stone);margin-top:0.75rem;line-height:1.5;">
+            Se hace una sola vez, con la cuenta donde te llegan los avisos del banco. Google te va a mostrar un aviso
+            porque el permiso es para leer correos: es esperable. Mientras no lo conectes, revisas tú las transferencias
+            desde el Inicio con «Ya la revisé», y ahí sale la boleta.
+          </p>
+        </div>
+      )}
+    </div>
+
+    <!-- WhatsApp Business (Coexistence): en pausa mientras no esté conectado (Vale, 23 nov 2026). Sigue en Más → En pausa. -->
+    {settings['whatsapp_access_token'] && (
     <div class="card">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.25rem;">
         <div style="display:flex;align-items:center;gap:0.75rem;">
@@ -346,6 +451,7 @@ const agwFullForEmit = (agwTokenEnv || !!settings['apigateway_apikey'])
         {settings['whatsapp_access_token'] ? 'Ver conexión' : 'Conectar WhatsApp'}
       </a>
     </div>
+    )}
 
     <!-- Reseñas de Google -->
     <div class="card">
@@ -467,7 +573,8 @@ const agwFullForEmit = (agwTokenEnv || !!settings['apigateway_apikey'])
       </div>
     </div>
 
-    <!-- reCAPTCHA -->
+    <!-- reCAPTCHA: en pausa (Vale, 23 nov 2026); sigue en Más → En pausa. Se oculta sin borrar. -->
+    {false && (
     <div class="card">
       <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:1.25rem;">
         <p class="label" style="margin:0;">Google reCAPTCHA</p>
@@ -489,6 +596,7 @@ const agwFullForEmit = (agwTokenEnv || !!settings['apigateway_apikey'])
         </div>
       </div>
     </div>
+    )}
 
     <!-- Resend API Key -->
     <div class="card">
@@ -561,6 +669,14 @@ const agwFullForEmit = (agwTokenEnv || !!settings['apigateway_apikey'])
     } else {
       alert('Error al desconectar. Intenta nuevamente.');
     }
+  });
+
+  // Desconectar Gmail (solo la lectura de transferencias; Calendar sigue igual)
+  document.getElementById('btn-gmail-disconnect')?.addEventListener('click', async () => {
+    if (!confirm('¿Desconectar Gmail? Las transferencias quedarán en el Inicio para que las revises tú.')) return;
+    const res = await fetch('/api/admin/google/disconnect-gmail', { method: 'POST' }).catch(() => null);
+    if (!res) { alert('No se pudo conectar. Revisa tu internet e intenta nuevamente.'); return; }
+    window.location.href = '/admin/configuracion?gmail=disconnected#gmail-banco';
   });
 
   // Toggle transferencia

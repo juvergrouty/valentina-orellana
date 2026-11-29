@@ -4,6 +4,8 @@ import { rutaInterna } from '../../../lib/rutaInterna';
 import { logInfo } from '../../../lib/logger';
 import { modoValido, motorValido } from '../../../lib/asistente/reglas';
 import { normalizarTelefono } from '../../../lib/seguimientos/reglas';
+import { idMetaValido, CLAVE_KAPSO_NUMERO, CLAVE_KAPSO_WABA } from '../../../lib/kapso';
+import { clearWhatsappCache } from '../../../lib/whatsapp';
 
 export const prerender = false;
 
@@ -53,6 +55,20 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       const { error } = await guardar('asistente_responder_sin_anuncio', v);
       if (error) return volver('No se pudo guardar.', false);
       return volver(v === 'true' ? 'Ahora también responde a números nuevos que preguntan por terapia.' : 'Ahora solo responde a quienes llegan desde un anuncio o el sitio.');
+    }
+    case 'kapso': {
+      // Ids del número conectado en Kapso (29 nov 2026): no son claves, se ven en Kapso y en WhatsApp Manager.
+      const numero = idMetaValido(form.get('numero'));
+      const wabaTxt = String(form.get('waba') ?? '').trim();
+      const waba = wabaTxt ? idMetaValido(wabaTxt) : '';
+      if (!numero) return volver('El id del número son solo números (Kapso → tu número → «Phone number ID»).', false);
+      if (waba === null) return volver('El id de la cuenta de WhatsApp son solo números, o déjalo vacío.', false);
+      const r1 = await guardar(CLAVE_KAPSO_NUMERO, numero);
+      const r2 = await guardar(CLAVE_KAPSO_WABA, waba);
+      if (r1.error || r2.error) return volver('No se pudo guardar.', false);
+      clearWhatsappCache();
+      await logInfo('asistente/kapso', 'Se guardaron los ids del número de WhatsApp conectado en Kapso');
+      return volver('Número de Kapso guardado.');
     }
     case 'visto': {
       if (!UUID.test(id)) return volver('Chat no encontrado.', false);

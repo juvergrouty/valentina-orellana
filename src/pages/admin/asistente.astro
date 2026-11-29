@@ -4,6 +4,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
 import { secreto } from '../../lib/secretos';
 import { getWhatsappConfig } from '../../lib/whatsapp';
+import { URL_WEBHOOK_KAPSO, CLAVE_KAPSO_NUMERO, CLAVE_KAPSO_WABA } from '../../lib/kapso';
 import { leerAjustes, type Ajustes } from '../../lib/asistente/motor';
 import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_AUDIO, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO } from '../../lib/asistente/textos';
 import { hayCreadorHoraConLink } from '../../lib/asistente/horaConLink';
@@ -32,6 +33,12 @@ try {
 
 const wa = await getWhatsappConfig().catch(() => null);
 const hayClave = !!secreto('ANTHROPIC_API_KEY');
+// Kapso (29 nov 2026): claves en Vercel, ids del número aquí.
+const hayClaveKapso = !!secreto('KAPSO_API_KEY');
+const haySecretoKapso = !!secreto('KAPSO_WEBHOOK_SECRET');
+const { data: kapsoRows } = await supabase.from('settings').select('key, value').in('key', [CLAVE_KAPSO_NUMERO, CLAVE_KAPSO_WABA]);
+const kapso: Record<string, string> = {};
+for (const r of (kapsoRows ?? []) as { key: string; value: string }[]) kapso[r.key] = r.value;
 const { data: costoRow } = await supabase.from('settings').select('value').eq('key', 'asistente_costo_conversacion').maybeSingle();
 const costoConversacion = Number(costoRow?.value) > 0 ? Number(costoRow!.value) : 2400;
 
@@ -103,9 +110,9 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
       <h2 class="font-semibold mb-2">Antes de encenderlo</h2>
       <ul class="space-y-1">
         <li>{listo ? '✅' : '⬜'} Actualización 0029 de la base de datos aplicada.</li>
-        <li>{wa ? '✅' : '⬜'} WhatsApp Business conectado (en <a class="underline" href="/admin/whatsapp-conectar">Conectar WhatsApp</a>).</li>
+        <li>{wa ? '✅' : '⬜'} WhatsApp Business conectado{wa?.via === 'kapso' ? ' por Kapso' : wa ? '' : ' (por Kapso: pasos más abajo, en «Pasos para que lleguen los mensajes»)'}.</li>
         <li>{hayClave ? '✅' : '⬜'} Clave de Claude en el servidor.</li>
-        <li>{ultimoEntrante ? '✅' : '⬜'} Llegan los mensajes de WhatsApp al sitio{ultimoEntrante ? ` (último: ${fecha(ultimoEntrante)})` : ': para eso la app de Meta tiene que estar publicada (pasos más abajo, en «Pasos en Meta»).'}</li>
+        <li>{ultimoEntrante ? '✅' : '⬜'} Llegan los mensajes de WhatsApp al sitio{ultimoEntrante ? ` (último: ${fecha(ultimoEntrante)})` : ': se prueba escribiéndote desde otro celular después de conectar Kapso.'}</li>
         <li>{hayCreadorHoraConLink() ? '✅ Deja la hora guardada con su link de pago.' : '⬜ Todavía no se puede dejar una hora guardada con su link de pago. Mientras tanto, el asistente manda el link de tu agenda con la hora elegida.'}</li>
       </ul>
     </section>
@@ -222,24 +229,31 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
     )}
 
     <details class="mb-6 p-4 border rounded bg-white" open={!ultimoEntrante}>
-      <summary class="font-semibold cursor-pointer">Pasos en Meta para que lleguen los mensajes</summary>
-      <p class="text-gray-600 my-2">Para que el asistente reciba los mensajes, tu número tiene que estar conectado a la API de WhatsApp sin dejar de usar la app (coexistencia). Meta solo permite esa conexión a través de un proveedor oficial o de una app con verificación del negocio. Por eso hay dos caminos. Lo decidimos el viernes 28 de noviembre:</p>
-      <p class="font-semibold mt-2">Camino A: si en «Conectar WhatsApp» tu número ya aparece conectado</p>
-      <ol class="list-decimal pl-5 space-y-1">
-        <li>Entra a developers.facebook.com con tu cuenta de Facebook y abre la app «psicologa».</li>
-        <li>En Configuración de la app → Básica, revisa la URL de la política de privacidad (https://www.valentinaorellana.cl/condiciones), la URL para eliminar datos (la misma), el ícono y la categoría. Guarda.</li>
-        <li>Cambia el modo de «Desarrollo» a «Activo». Si Meta te pide verificación del negocio o una revisión de la app, detente y pasa al camino B.</li>
-        <li>Desde otro celular, escribe a tu WhatsApp de la consulta. Aquí arriba, «Llegan los mensajes de WhatsApp al sitio» tiene que quedar con ✅.</li>
-      </ol>
-      <p class="font-semibold mt-2">Camino B: si no está conectado o Meta pide verificación</p>
+      <summary class="font-semibold cursor-pointer">Pasos para que lleguen los mensajes (Kapso)</summary>
+      <p class="text-gray-600 my-2">Tu número se conecta a la API de WhatsApp sin dejar de usar la app (coexistencia) a través de Kapso, un proveedor oficial de Meta. Así no hace falta publicar tu app de Meta «psicologa»: déjala en modo Desarrollo y no pidas otra vez la verificación del negocio. Decidido el 29 de noviembre.</p>
       <ol class="list-decimal pl-5 space-y-1">
         <li>Respalda tus chats en la app WhatsApp Business (Configuración → Chats → Copia de seguridad).</li>
-        <li>Crea tu cuenta en Kapso, un proveedor oficial de Meta con coexistencia: el plan gratis o el de US$25 al mes. La contraseña y el código del correo los pones tú.</li>
-        <li>En Kapso, elige «Conectar WhatsApp Business App», entra con Facebook, acepta los permisos y escanea el código QR con tu app. Acepta compartir el historial (6 meses).</li>
-        <li>Avísame para conectar el asistente a Kapso (es un ajuste en el sitio).</li>
+        <li>Crea tu cuenta en kapso.ai con el plan Pro (US$25 al mes; el gratis cuenta 2.000 mensajes al mes, entrantes y salientes, y no alcanza). La contraseña y el código del correo los pones tú.</li>
+        <li>En Kapso, elige «Conectar WhatsApp Business App», entra con Facebook, acepta los permisos y escanea el código QR con tu app. Acepta compartir el historial.</li>
+        <li>En Kapso, abre tu número y copia el «Phone number ID» (y el id de la cuenta de WhatsApp Business, si aparece). Pégalos aquí:
+          <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2 my-2">
+            <input type="hidden" name="accion" value="kapso" />
+            <input type="hidden" name="redirect" value={vuelta} />
+            <label for="kapso-numero">Phone number ID:</label>
+            <input id="kapso-numero" name="numero" inputmode="numeric" class="border rounded px-2 py-1" value={kapso[CLAVE_KAPSO_NUMERO] ?? ''} />
+            <label for="kapso-waba">Id de la cuenta (opcional):</label>
+            <input id="kapso-waba" name="waba" inputmode="numeric" class="border rounded px-2 py-1" value={kapso[CLAVE_KAPSO_WABA] ?? ''} />
+            <button type="submit" class="px-4 py-3 rounded border">Guardar</button>
+          </form>
+        </li>
+        <li>En Kapso, crea una clave de la API (API key). Inventa además una clave secreta larga para el aviso. Pídeme que las ponga en Vercel o ponlas tú: <code>KAPSO_API_KEY</code> {hayClaveKapso ? '✅' : '⬜'} y <code>KAPSO_WEBHOOK_SECRET</code> {haySecretoKapso ? '✅' : '⬜'}. Nunca las pegues en un chat.</li>
+        <li>En Kapso, en tu número → Editar, en «Webhook destination URL» pon <code>{URL_WEBHOOK_KAPSO}</code>, tipo «Meta», con la misma clave secreta del paso anterior.</li>
+        <li>Desde otro celular, escribe a tu WhatsApp de la consulta. Aquí arriba, «Llegan los mensajes de WhatsApp al sitio» tiene que quedar con ✅.</li>
       </ol>
-      <p class="font-semibold mt-2">En los dos caminos</p>
+      <p class="font-semibold mt-2">Si Kapso no sirve: un segundo número solo para la API (un chip de unos $3.000). Los anuncios pasan a ese número y tu app actual queda igual.</p>
+      <p class="font-semibold mt-2">Después de conectar</p>
       <ul class="list-disc pl-5 space-y-1">
+        <li><strong>Prueba obligatoria antes de encender:</strong> en «Modo prueba», escríbele al asistente desde tu teléfono de prueba y después contesta tú ese chat desde la app de la consulta. El chat tiene que pasar a «Lo sigues tú» y el asistente no debe volver a escribir. Si no pasa, no lo enciendas y avísame: significa que Kapso no está reenviando lo que tú escribes.</li>
         <li>Sigues usando tu app igual, con tus chats. Dejan de funcionar las listas de difusión, los mensajes temporales, «ver una vez» y WhatsApp para Windows. Los anuncios siguen llegando al mismo número.</li>
         <li>Agrega un medio de pago en WhatsApp Manager → Configuración de pagos.</li>
         <li>Abre la app WhatsApp Business del celular al menos cada 13 días: si no, Meta desconecta el número.</li>

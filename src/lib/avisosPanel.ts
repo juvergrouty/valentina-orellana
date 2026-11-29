@@ -13,6 +13,16 @@ import { avisosImpuestos, type MesImpuestos } from './impuestos';
 import { cobrosProximos, type CobroProximo } from './cobrosProximos';
 import { contarCorreosFallidos } from './correosAutomaticos';
 import { avisosPagosPorDevolver, type PagoPorDevolver } from './pagosPorDevolver';
+import { avisosHoraLink, type AvisoHora } from './horaLink';
+import { sesionesSinRut, type SinRut } from './rutFaltante';
+import { transferenciasEsperandoBanco, gmailConectado } from './gmailBanco';
+
+// Transferencias que esperan el correo del banco (22 nov 2026, gmailBanco.ts): estado por comprobante.
+export type EstadoBanco = { gmail: boolean; porComprobante: Record<string, 'buscando' | 'dudoso' | 'no'> };
+async function estadoBanco(): Promise<EstadoBanco> {
+  const [g, lista] = await Promise.all([gmailConectado(), transferenciasEsperandoBanco()]);
+  return { gmail: g.conectado, porComprobante: Object.fromEntries(lista.map((x) => [x.path, x.estado])) };
+}
 
 // Seguimientos (18 nov 2026, ver src/lib/seguimientos/): mensajes listos esperando que Valentina los
 // apruebe (pacientes en pausa y segundos mensajes a consultas por correo). 0 sin la migración 0027.
@@ -144,6 +154,11 @@ export type AvisosPanel = {
   pagosPorDevolver: PagoPorDevolver[] | null;
   // Mensajes de seguimiento por aprobar (18 nov 2026).
   pausasPorAprobar: number;
+  // Horas con link: vencidas, Pasos por WhatsApp por mandar, boleta pendiente de datos (22 nov 2026). null = no se pudo revisar.
+  horasLink: AvisoHora[] | null;
+  banco: EstadoBanco | null;
+  // Sesiones pagadas sin RUT para la boleta (23 nov 2026, obligatorio). null = no se pudo revisar.
+  sinRut: SinRut[] | null;
   // Asistente de WhatsApp (22 nov 2026): chats con riesgo o que pasaron a Vale, hasta "Ya lo vi".
   chatsAsistente: ChatAsistente[];
 };
@@ -163,7 +178,7 @@ export async function cargarAvisosPanel(origen: string, tiempos?: Record<string,
     const t0 = Date.now();
     return p.finally(() => { if (tiempos) tiempos[nombre] = Date.now() - t0; });
   };
-  const [newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, , cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, chatsAsistente] = await Promise.all([
+  const [newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, , cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente] = await Promise.all([
     // Errores nuevos desde la última visita a /admin/logs (pedido explícito de
     // Valentina, 24 sep 2026: "queda visible en /admin/logs" no sirve si nadie mira).
     medir('errores', contarErroresNuevos().catch(() => 0)),
@@ -203,7 +218,10 @@ export async function cargarAvisosPanel(origen: string, tiempos?: Record<string,
     // Google Calendar: eventos por borrar o mover que se están reintentando (28 oct 2026, ver syncCalendar.ts).
     medir('calendarioPendiente', listarCalendarioPendiente().catch((): AvisoCalendario[] | null => null)),
     medir('pausas', contarPausasPorAprobar().catch(() => 0)),
+    medir('horasLink', avisosHoraLink().catch((): AvisoHora[] | null => null)),
+    medir('banco', estadoBanco().catch((): EstadoBanco | null => null)),
+    medir('sinRut', sesionesSinRut().catch((): SinRut[] | null => null)),
     medir('asistente', chatsAsistenteSinVer().catch((): ChatAsistente[] => [])),
   ]);
-  return { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, chatsAsistente };
+  return { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente };
 }

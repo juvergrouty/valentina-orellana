@@ -3,11 +3,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { secreto } from '../../../lib/secretos';
 import { claveVerificacionWebhook } from '../../../lib/seguimientos/claveWebhook';
 import { logError } from '../../../lib/logger';
-import { firmaWhatsappValida, leerEventosWhatsapp } from '../../../lib/seguimientos/webhookWhatsapp';
-import { registrarEventosWhatsapp } from '../../../lib/seguimientos/motor';
-import { leerEventosAsistente } from '../../../lib/asistente/webhook';
-import { registrarEventosAsistente, procesarConversacion } from '../../../lib/asistente/motor';
-import { despuesDeResponder } from '../../../lib/transcriptor/despuesDeResponder';
+import { firmaWhatsappValida } from '../../../lib/seguimientos/webhookWhatsapp';
+import { procesarAvisoWhatsapp } from '../../../lib/avisoWhatsapp';
 
 export const prerender = false;
 
@@ -45,23 +42,6 @@ export const POST: APIRoute = async ({ request }) => {
   }
   let payload: unknown;
   try { payload = JSON.parse(cuerpo); } catch { return new Response('JSON inválido', { status: 400 }); }
-  try {
-    await registrarEventosWhatsapp(leerEventosWhatsapp(payload));
-  } catch (e) {
-    await logError('whatsapp/webhook', 'No se pudo guardar un aviso de WhatsApp', { motivo: e instanceof Error ? e.message : String(e) });
-    return new Response('Error', { status: 500 }); // Meta reintenta
-  }
-  // Asistente de WhatsApp (22 nov 2026, src/lib/asistente): guarda cada mensaje una vez y responde
-  // DESPUÉS de contestar 200 a Meta (waitUntil de Vercel), para no hacerla esperar a Claude. Si algo
-  // falla aquí, los seguimientos ya quedaron guardados y /api/cron/asistente responde lo pendiente.
-  try {
-    const { porProcesar } = await registrarEventosAsistente(leerEventosAsistente(payload));
-    if (porProcesar.length) {
-      const trabajo = () => Promise.all(porProcesar.map((id) => procesarConversacion(id)));
-      if (!despuesDeResponder(trabajo)) await trabajo();
-    }
-  } catch (e) {
-    await logError('asistente/webhook', 'El asistente no pudo guardar un aviso de WhatsApp', { motivo: e instanceof Error ? e.message.slice(0, 300) : String(e) });
-  }
-  return new Response('ok');
+  // Seguimientos y asistente: src/lib/avisoWhatsapp.ts (lo mismo que reenvía Kapso a /api/webhooks/kapso).
+  return procesarAvisoWhatsapp(payload, 'meta');
 };

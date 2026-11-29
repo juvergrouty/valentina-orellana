@@ -79,15 +79,21 @@ El panel muestra el costo real de cada conversación.
   - **Vale aprueba la lista de frases antes de encender:** está en el panel, en «Palabras de riesgo».
 - **Política de IA de WhatsApp** (cláusula 4.7, 23 sep 2026): solo se prohíbe la IA cuando es el servicio principal. Un asistente de agenda de su consulta está permitido. Se exige un camino a una persona, y lo cumple el traspaso a Vale.
 
-## 5. Coexistencia: decisión del viernes 28 de noviembre
+## 5. Coexistencia: decidido el 29 de noviembre, por Kapso
 
-Meta solo deja conectar con coexistencia a través de un **Solution Partner o Tech Provider**, y ser Tech Provider exige la verificación del negocio, que le rechazaron dos veces.
+Meta solo deja conectar con coexistencia a través de un **Solution Partner o Tech Provider**, y ser Tech Provider exige la verificación del negocio, que le rechazaron dos veces. Por eso la app propia «psicologa» **no se publica** (queda en modo Desarrollo) y el número se conecta por **Kapso** (plan Pro, US$25 al mes: el gratis cuenta 2.000 mensajes al mes, entrantes y salientes).
 
-| Situación | Camino |
-|---|---|
-| Su número ya está conectado (se ve en `/admin/whatsapp-conectar`) | **A.** Publicar su app «psicologa» |
-| No está conectado, o Meta pide verificación | **B, recomendado.** Kapso, proveedor oficial con coexistencia: US$0 o 25 al mes, se conecta con un código QR. Hay que agregar en el sitio un adaptador para recibir sus avisos, unas horas de trabajo |
-| Kapso no sirve | **C.** Un segundo número solo en la API (un chip de unos $3.000). Los anuncios pasan a ese número y la app actual queda igual. Pierde la continuidad de los chats en el número de siempre |
+**Adaptador (29 nov 2026):**
+
+- Recibir: `/api/webhooks/kapso`. En Kapso, el número → Editar → «Webhook destination URL», tipo **meta** (reenvía el aviso original de Meta). Firma `X-Webhook-Signature`: HMAC-SHA256 del cuerpo crudo, hexadecimal, sin prefijo, con `KAPSO_WEBHOOK_SECRET`. El procesamiento es el mismo de `/api/webhooks/whatsapp` (`src/lib/avisoWhatsapp.ts`).
+- Enviar: `src/lib/whatsapp.ts` usa `https://api.kapso.ai/meta/whatsapp/v24.0` con `X-API-Key: KAPSO_API_KEY` cuando no hay conexión propia de Meta y están guardados los ids del número (`kapso_phone_number_id`, `kapso_waba_id`, en el panel del asistente).
+- El link de una sola hora (`src/lib/horaLink.ts`) ya está conectado en `conectarHoraLink.ts`.
+
+**Sin confirmar en la documentación de Kapso:**
+
+- Que el aviso tipo meta incluya `smb_message_echoes` (lo que Vale escribe desde la app). Sin eso el asistente no se calla cuando ella contesta. **Prueba obligatoria en Modo prueba antes de encender** (está en el panel).
+- Que el `referral` con `ctwa_clid` llegue igual (debería, porque es el aviso de Meta sin cambios).
+- Cuántos días guarda Kapso los mensajes (Ley 21.719: preguntar y ajustar al mínimo).
 
 **Lo que cambia con la coexistencia:**
 
@@ -95,18 +101,19 @@ Meta solo deja conectar con coexistencia a través de un **Solution Partner o Te
 - **Deja de funcionar:** las listas de difusión, los mensajes temporales, «ver una vez» y WhatsApp para Windows.
 - **Hay que hacer:** abrir la app al menos cada 13 días y respaldar los chats antes de conectar.
 
-Sin confirmar en una fuente oficial: que las llamadas sigan funcionando y qué pasa con el historial si se desconecta.
+Plan C si Kapso no sirve: un segundo número solo en la API (un chip de unos $3.000).
 
 ## 6. Lo que tiene que hacer Vale
 
-Los pasos en Meta están en el panel, en «Pasos en Meta».
+Los pasos están en el panel, en «Pasos para que lleguen los mensajes (Kapso)».
 
-1. Decidir el camino A, B o C a más tardar el 28 de noviembre.
+1. Preguntar a Kapso: coexistencia en el plan Pro, si el aviso tipo meta trae lo que ella escribe desde la app, y cuántos días guarda los mensajes.
 2. Aprobar la lista de palabras de riesgo y los textos fijos (en el panel).
-3. Confirmar las condiciones comerciales y el DPA en la consola de Anthropic.
-4. Aprobar la política de privacidad, versión 7.
-5. Aprobar el push de esta rama.
-6. Aplicar la migración 0029 en el editor SQL de Supabase y crear el job de pg_cron que está comentado al final.
-7. Conectar el número (camino elegido) y agregar un medio de pago en WhatsApp Manager.
-8. Probar en «Modo prueba» con otro celular.
-9. Encender, con IA o en modo sin IA.
+3. Aceptar el DPA de Kapso y confirmar las condiciones comerciales y el DPA en la consola de Anthropic.
+4. Aprobar la política de privacidad, versión 7 (agregar a Kapso como proveedor y poner la fecha de vigencia).
+5. Aprobar unir esta rama a main (publica el sitio).
+6. Aplicar las migraciones 0028 (si falta) y 0029 en el editor SQL de Supabase y crear el job de pg_cron que está comentado al final de 0029.
+7. Conectar el número en Kapso, pegar los ids en el panel y poner `KAPSO_API_KEY` y `KAPSO_WEBHOOK_SECRET` en Vercel.
+8. Agregar un medio de pago en WhatsApp Manager.
+9. Probar en «Modo prueba» con otro celular, incluida la prueba de contestar ella desde la app.
+10. Encender, con IA o en modo sin IA.

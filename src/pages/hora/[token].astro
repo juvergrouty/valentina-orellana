@@ -1,0 +1,24 @@
+---
+// /hora/<token> (22 nov 2026): el link que recibe la paciente. El código va a una cookie corta
+// (solo para /hora) y se redirige a /hora sin nada en la URL, como /confirmacion (8 oct 2026):
+// así Google Tag Manager (que mide en /hora) nunca recibe un enlace que abra los datos de la paciente.
+// El #datos del final, si viene, el navegador lo conserva en la redirección.
+export const prerender = false;
+import { tokenValido } from '../../lib/horaLinkUtil';
+import { COOKIE_HORA } from '../../lib/horaLink';
+
+const { token } = Astro.params;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+if (!tokenValido(token)) return Astro.redirect('/hora', 302);
+Astro.cookies.set(COOKIE_HORA, token, {
+  path: '/', httpOnly: true, secure: import.meta.env.PROD, sameSite: 'lax', maxAge: 60 * 60 * 24 * 30,
+});
+// UTM y clic de anuncio del link (si los trae) pasan a /hora para que el sitio los registre (vo_origen).
+const q = new URLSearchParams();
+if (Astro.url.searchParams.get('vista') === 'vale') q.set('vista', 'vale');
+for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'gclid', 'gbraid', 'wbraid']) {
+  const v = Astro.url.searchParams.get(k);
+  if (v) q.set(k, v.slice(0, 200));
+}
+return Astro.redirect(`/hora${q.toString() ? `?${q}` : ''}`, 302);
+---

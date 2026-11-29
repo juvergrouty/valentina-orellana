@@ -1,4 +1,7 @@
 import type { APIRoute } from 'astro';
+import { crearHoraConLink, recalcularRetencionHora, FALTA_MIGRACION as FALTA_MIGRACION_HORA } from '../../../lib/horaLink';
+import { origenManual } from '../../../lib/origen';
+import { MARCA_SIN_BOLETA_A_PROPOSITO } from '../../../lib/rutFaltanteUtil';
 import { normalizarTelefono } from '../../../lib/contacto';
 import { supabase } from '../../../lib/supabase';
 import { pricingPlans } from '../../../data/services';
@@ -25,6 +28,8 @@ import { MARCA_PAGO_EN_CONSULTA } from '../../../lib/pagoEnConsulta';
 import { cambiarConsultaALink } from '../../../lib/consultaALink';
 import { anularPagoSumUp, marcarManualSumUp, sinBoletaDeSesion, soltarSinBoleta } from '../../../lib/sumup';
 import { MARCA_COMPROBANTE, MARCA_TRANSFERENCIA_POR_REVISAR, MARCA_TRANSFERENCIA_REVISADA } from '../../../lib/comprobantes';
+import { MARCA_ESPERA_BANCO, MARCA_BANCO_OK, MARCA_BANCO_DUDOSO, MARCA_BANCO_NO, MARCA_TITULAR } from '../../../lib/gmailBancoUtil';
+import { MARCA_BOLETA_DATOS } from '../../../lib/horaLinkUtil';
 
 export const prerender = false;
 
@@ -187,6 +192,8 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     if (error) {
       return redirect(conParam(dest) + 'error=insert_failed&detail=' + encodeURIComponent(error.message.slice(0, 200)));
     }
+    // Pagada sin boleta a propósito (casilla desmarcada): el aviso obligatorio de RUT no la cuenta (23 nov 2026).
+    if (!emitir && !sinCosto && (previa?.amount ?? 0) > 0) await agregarLineaNotas(id, `${MARCA_SIN_BOLETA_A_PROPOSITO} ${new Date().toISOString()}`);
     if (sinCosto && (previa?.amount ?? 0) > 0) {
       await quitarLineasNotas(id, [MARCA_MONTO_SIN_COSTO]);
       await agregarLineaNotas(id, `${MARCA_MONTO_SIN_COSTO} ${previa!.amount}`);
@@ -378,7 +385,9 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     await quitarLineasNotas(id, [MARCA_PROGRAMADA]);
     // Comprobante de transferencia (28 oct 2026): si no llegó el dinero y se anula el pago, la paciente
     // tiene que poder pagar de nuevo; con la marca, /pagar le decía para siempre "lo estoy revisando".
-    await quitarLineasNotas(id, [MARCA_COMPROBANTE, MARCA_TRANSFERENCIA_POR_REVISAR, MARCA_TRANSFERENCIA_REVISADA]);
+    await quitarLineasNotas(id, [MARCA_COMPROBANTE, MARCA_TRANSFERENCIA_POR_REVISAR, MARCA_TRANSFERENCIA_REVISADA,
+      // Revisión del correo del banco (22 nov 2026, gmailBanco.ts) y avisos de la hora con link pagada.
+      MARCA_ESPERA_BANCO, MARCA_BANCO_OK, MARCA_BANCO_DUDOSO, MARCA_BANCO_NO, MARCA_TITULAR, MARCA_BOLETA_DATOS, MARCA_SIN_BOLETA_A_PROPOSITO]);
     if (codigoSumUp) await anularPagoSumUp(codigoSumUp).catch((e) => console.error('[unmark_paid] sumup:', e));
     for (const c of sinBoletaSueltos) await soltarSinBoleta(c).catch((e) => console.error('[unmark_paid] sumup sin boleta:', e));
     return redirect(dest);
@@ -442,6 +451,8 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     if (updErr) return redirect(conParam(dest) + 'error=insert_failed&detail=' + encodeURIComponent(updErr.message.slice(0, 200)));
     // Nueva fecha: se borran las marcas de recordatorio para que le llegue uno para la fecha nueva.
     await quitarLineasNotas(id, ['RecordatorioEnviado', 'RecordatorioWhatsAppEnviado']);
+    // Hora con link sin pagar (22 nov 2026): el plazo de retención se recalcula para la hora nueva.
+    await recalcularRetencionHora(id, session_date, session_time).catch((e) => console.error('[reschedule] retención:', e));
     // notifyPatient también decide si Google le manda la invitación actualizada.
     try { await rescheduleBookingInCalendar(id, session_date, session_time, booking?.duration_min ?? undefined, notifyPatient); } catch (e) { console.error('[reschedule] gcal:', e); }
 
@@ -708,7 +719,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     // link de pago Flow) o 'free' (sin costo, ej. obra social: $0 y queda como
     // pagada, para que el paciente reciba igual Pasos a seguir y el consentimiento).
     const pmRaw           = form.get('payment_mode')?.toString();
-    const payment_mode    = pmRaw === 'link' ? 'link' : pmRaw === 'free' ? 'free' : 'manual';
+    const payment_mode    = pmRaw === 'link' ? 'link' : pmRaw === 'free' ? 'free' : pmRaw === 'hora' ? 'hora' : 'manual';
     const notesText        = form.get('notes')?.toString()?.trim() ?? '';
 
     if (!service_id || !session_date || !session_time) {
@@ -719,6 +730,34 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     const { data: svc } = await supabase
       .from('services_catalog').select('*').eq('id', service_id).single();
     if (!svc) return redirect(conParam(dest) + 'error=service_not_found');
+
+    // ── Link a ESTA hora (22 nov 2026, src/lib/horaLink.ts): solo nombre + correo o teléfono ──
+    // Una sola sesión, retenida el plazo de Configuración; Vale manda el link (copiar o WhatsApp).
+    if (payment_mode === 'hora') {
+      let nombreH = form.get('patient_name')?.toString()?.trim() ?? '';
+      let correoH = form.get('patient_email')?.toString()?.trim().toLowerCase() ?? '';
+      let telH    = form.get('patient_phone')?.toString()?.trim() ?? '';
+      if (patient_id && patient_id !== '_new') {
+        const { data: p } = await supabase.from('patients').select('name, email, phone').eq('id', patient_id).maybeSingle();
+        if (p) { nombreH = p.name ?? nombreH; correoH = (p.email ?? correoH).toLowerCase(); telH = p.phone ?? telH; }
+      }
+      const overrideH = parseInt(form.get('amount_override')?.toString() ?? '', 10);
+      const reqUrlH = new URL(request.url);
+      const r = await crearHoraConLink({
+        canal: form.get('origen_canal')?.toString() || null,
+        servicio: svc.id, fecha: session_date, hora: session_time, nombre: nombreH,
+        telefono: telH || null, correo: correoH || null, origen: 'panel',
+        modalidad: modality_choice === 'online' ? 'online' : 'presencial',
+        monto: Number.isFinite(overrideH) && overrideH > 0 ? overrideH : null,
+        permitirCruce: forzarCruce, siteUrl: `${reqUrlH.protocol}//${reqUrlH.host}`,
+      });
+      if (!r.ok) {
+        const codigo = r.codigo === 'ocupada' ? 'slot_conflict' : r.codigo === FALTA_MIGRACION_HORA ? 'falta_0028' : 'hora_link';
+        return redirect(conParam(dest) + `error=${codigo}&detail=${encodeURIComponent(r.error)}`);
+      }
+      // Solo el id en la URL (nada de nombre ni mensaje): la agenda arma el aviso con el link desde la base.
+      return redirect(conParam(dest) + `hora_creada=${r.bookingId}&hl_correo=${r.correoEnviado ? '1' : '0'}`);
+    }
 
     // Patient info: from patients table OR form fields
     let finalName  = form.get('patient_name')?.toString()?.trim()  ?? '';
@@ -903,6 +942,14 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       }
     }
 
+    // Origen elegido por Vale (22 nov 2026, plan aprobado Línea 1): queda en cada sesión creada.
+    {
+      const origenSel = origenManual({ canal: form.get('origen_canal')?.toString(), via: 'panel' });
+      if (origenSel && bookingIds.length) {
+        const { error: oErr } = await supabase.from('bookings').update({ origen: origenSel }).in('id', bookingIds).is('origen', null);
+        if (oErr) console.error('[create-admin] origen:', oErr.message);
+      }
+    }
     // Lo que realmente se cobra: la suma de las sesiones creadas.
     const avisoPack = (conflictCount > 0 && bookingIds.length > 0 ? `&pack_creadas=${bookingIds.length}&pack_saltadas=${conflictCount}` : '')
       + (cruceBloqueado && bookingIds.length > 0 ? '&cruce_bloqueado=1' : '');
@@ -1119,7 +1166,10 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       await pasosSinCosto({ patient_name: finalName, patient_email: finalEmail, patient_phone: finalPhone, rut: finalRut }, bookingIds);
     }
 
-    return redirect(avisoPack ? conParam(dest) + avisoPack.slice(1) : dest);
+    // «agendada»: la agenda del celular sugiere enviar el link de pago por WhatsApp (22 nov 2026; solo la ruta de vuelta).
+    const agendadaQ = bookingIds.length ? (payment_mode !== 'free' ? `agendada=${bookingIds[0]}&` : '') + `fecha_ag=${primeraFecha || session_date}` : '';
+    const conAvisos = [avisoPack ? avisoPack.slice(1) : '', agendadaQ].filter(Boolean).join('&');
+    return redirect(conAvisos ? conParam(dest) + conAvisos : dest);
   }
 
   return redirect(dest);

@@ -13,6 +13,8 @@ interface Props {
   image?: string;
   noindex?: boolean;
   ogType?: 'website' | 'article';
+  /** Sin menú, sin pie y sin "Agendar sesión" (página de UNA hora, /hora, 22 nov 2026). */
+  sinMenu?: boolean;
 }
 
 const {
@@ -22,6 +24,7 @@ const {
   image = '/images/og-default.jpg',
   noindex = false,
   ogType = 'website',
+  sinMenu = false,
 } = Astro.props;
 
 const canonicalPath = Astro.url.pathname !== '/' ? Astro.url.pathname.replace(/\/$/, '') : '/';
@@ -138,7 +141,7 @@ const enAgenda = ruta === '/agenda';
 // pacientes: no en páginas de pago, reagendar, confirmación ni pasos a seguir.
 const waSegunCanal = !['/reagendar', '/confirmacion', '/recuperar', '/condiciones'].includes(ruta)
   && !/^\/(pagar|consentimiento|pasos-a-seguir|sesion|admin)(\/|$)/.test(ruta);
-const mostrarAgendarFlotante = !['/agenda', '/reagendar', '/confirmacion', '/recuperar'].includes(ruta)
+const mostrarAgendarFlotante = !sinMenu && !['/agenda', '/reagendar', '/confirmacion', '/recuperar'].includes(ruta)
   && !/^\/(pagar|consentimiento|pasos-a-seguir|sesion)\//.test(ruta) && !noindex;
 // Google Tag Manager (Analytics/Meta) NO se carga en páginas con datos de una
 // paciente o con claves en el link: pago, consentimiento (nombre y RUT), pasos
@@ -171,6 +174,7 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
     <script is:inline>(function(){try{
       var q=new URLSearchParams(location.search),K=['gclid','gbraid','wbraid','utm_source','utm_medium','utm_campaign','utm_term','utm_content'],t={},hay=false,i,v;
       for(i=0;i<K.length;i++){v=q.get(K[i]);if(v){t[K[i]]=v.slice(0,200);hay=true;}}
+      var fb=q.get('fbclid');if(fb&&/^[A-Za-z0-9_-]{10,500}$/.test(fb)){var o0=null;try{o0=JSON.parse(localStorage.getItem('vo_origen')||'null');}catch(e){}if(!o0||typeof o0!=='object')o0={};o0.fb={fbclid:fb,ts:Date.now()};localStorage.setItem('vo_origen',JSON.stringify(o0));}
       var r='';try{r=document.referrer?new URL(document.referrer).hostname:'';}catch(e){}
       if(r&&r!==location.hostname&&!/(^|\.)(valentinaorellana\.cl|flow\.cl|webpay\.cl|transbank\.cl)$/.test(r)){t.referrer_host=r;hay=true;}
       if(!hay)return;
@@ -206,11 +210,15 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
     {cargarGTM && <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-WQHZZSPS"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>}
     <!-- End Google Tag Manager (noscript) -->
-    <Header />
+    {sinMenu ? (
+      <header class="border-b border-dust bg-header">
+        <div class="container-site py-5"><span class="font-heading font-semibold text-xl text-ink">Valentina Orellana</span></div>
+      </header>
+    ) : <Header />}
     <main>
       <slot />
     </main>
-    <Footer />
+    {!sinMenu && <Footer />}
 
     <!-- Botón flotante "Agendar sesión" solo en celular (en el menú del celular
          el botón queda escondido tras la hamburguesa). No en las páginas del
@@ -232,6 +240,8 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
 
     <!-- Botón flotante WhatsApp (en /agenda más arriba: no tapa el sello de reCAPTCHA).
 -->
+    {/* /hora (sinMenu): ya trae su propio enlace a WhatsApp y el botón flotante tapaba texto a 375 px. */}
+    {!sinMenu && (
     <a
       href="https://wa.me/56972735696?text=Hola%20Valentina%2C%20me%20gustar%C3%ADa%20saber%20m%C3%A1s%20sobre%20las%20sesiones."
       target="_blank"
@@ -244,6 +254,7 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
         <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
       </svg>
     </a>
+    )}
     <!-- Mensaje de WhatsApp según de dónde llegó la persona (vo_origen): así
          Valentina sabe el canal de cada consulta sin tener que preguntarlo. -->
     {waSegunCanal && <script is:inline>(function(){try{
