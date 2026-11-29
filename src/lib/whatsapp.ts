@@ -1,12 +1,25 @@
 import { supabase } from './supabase';
 import { logError } from './logger';
 import { claveVerificacionWebhook } from './seguimientos/claveWebhook';
+import { secreto } from './secretos';
+import { KAPSO_GRAPH, CLAVE_KAPSO_NUMERO, CLAVE_KAPSO_WABA } from './kapso';
 
+// via 'meta': la app propia de Meta (/admin/whatsapp-conectar). via 'kapso' (29 nov 2026): el número
+// conectado en Kapso; mismo formato de la API de Meta, otra dirección y la cabecera X-API-Key.
+// Si están las dos, manda Meta (es la conexión que ya existía).
 export interface WhatsappCfg {
+  via:           'meta' | 'kapso';
   accessToken:   string;
   phoneNumberId: string;
   wabaId?:       string;
 }
+
+const GRAPH_META = 'https://graph.facebook.com/v21.0';
+/** Dirección base de la API según quién conecta el número. */
+export const graphDe = (cfg: WhatsappCfg) => (cfg.via === 'kapso' ? KAPSO_GRAPH : GRAPH_META);
+/** Cabecera de autorización según quién conecta el número. */
+export const authDe = (cfg: WhatsappCfg): Record<string, string> =>
+  (cfg.via === 'kapso' ? { 'X-API-Key': cfg.accessToken } : { Authorization: `Bearer ${cfg.accessToken}` });
 
 let cache: { cfg: WhatsappCfg | null; at: number } | null = null;
 const CACHE_MS = 60_000;
@@ -20,13 +33,16 @@ export function clearWhatsappCache() { cache = null; }
 export async function getWhatsappConfig(): Promise<WhatsappCfg | null> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.cfg;
   const { data: rows } = await supabase.from('settings').select('key, value')
-    .in('key', ['whatsapp_access_token', 'whatsapp_phone_number_id', 'whatsapp_waba_id']);
+    .in('key', ['whatsapp_access_token', 'whatsapp_phone_number_id', 'whatsapp_waba_id', CLAVE_KAPSO_NUMERO, CLAVE_KAPSO_WABA]);
   const map: Record<string, string> = {};
   (rows ?? []).forEach((r: { key: string; value: string }) => { map[r.key] = r.value; });
 
-  const cfg = map['whatsapp_access_token'] && map['whatsapp_phone_number_id']
-    ? { accessToken: map['whatsapp_access_token'], phoneNumberId: map['whatsapp_phone_number_id'], wabaId: map['whatsapp_waba_id'] }
-    : null;
+  const claveKapso = secreto('KAPSO_API_KEY');
+  const cfg: WhatsappCfg | null = map['whatsapp_access_token'] && map['whatsapp_phone_number_id']
+    ? { via: 'meta', accessToken: map['whatsapp_access_token'], phoneNumberId: map['whatsapp_phone_number_id'], wabaId: map['whatsapp_waba_id'] }
+    : claveKapso && map[CLAVE_KAPSO_NUMERO]
+      ? { via: 'kapso', accessToken: claveKapso, phoneNumberId: map[CLAVE_KAPSO_NUMERO], wabaId: map[CLAVE_KAPSO_WABA] || undefined }
+      : null;
   cache = { cfg, at: Date.now() };
   return cfg;
 }
@@ -52,7 +68,7 @@ function normalizePhone(phone: string): string {
 // devuelve un error explícito (se registra en los logs) en vez de fallar en
 // silencio — no hay forma de saber de antemano si tu cuenta ya tiene una
 // plantilla aprobada sin revisar el Business Manager.
-export async function sendWhatsappText(toPhone: string, body: string): Promise<{ sent: boolean; reason?: string }> {
+export async function sendWhatsappText(toPhone: string, body: string): Promise<{ sent: boolean; reason?: string; id?: string }> {
   const cfg = await getWhatsappConfig();
   if (!cfg) return { sent: false, reason: 'whatsapp_not_connected' };
 
@@ -60,9 +76,9 @@ export async function sendWhatsappText(toPhone: string, body: string): Promise<{
   if (!to) return { sent: false, reason: 'no_phone' };
 
   try {
-    const res = await fetch(`https://graph.facebook.com/v21.0/${cfg.phoneNumberId}/messages`, {
+    const res = await fetch(`${graphDe(cfg)}/${cfg.phoneNumberId}/messages`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.accessToken}` },
+      headers: { 'Content-Type': 'application/json', ...authDe(cfg) },
       body: JSON.stringify({
         messaging_product: 'whatsapp',
         to,
@@ -77,7 +93,9 @@ export async function sendWhatsappText(toPhone: string, body: string): Promise<{
       await logError('whatsapp/texto', 'Falló el envío de WhatsApp', { to, reason });
       return { sent: false, reason };
     }
-    return { sent: true };
+    // Id del mensaje (wamid): el asistente lo guarda para reconocer su propio eco (smb_message_echoes).
+    const id = typeof data?.messages?.[0]?.id === 'string' ? data.messages[0].id : undefined;
+    return { sent: true, ...(id ? { id } : {}) };
   } catch (e) {
     console.error('[whatsapp] send exception:', e);
     const reason = e instanceof Error ? e.message : 'unknown';
@@ -103,9 +121,9 @@ export async function sendWhatsappTemplate(
   if (!to) return { sent: false, reason: 'no_phone' };
 
   try {
-    const res = await fetch(`https://graph.facebook.com/v21.0/${cfg.phoneNumberId}/messages`, {
+    const res = await fetch(`${graphDe(cfg)}/${cfg.phoneNumberId}/messages`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.accessToken}` },
+      headers: { 'Content-Type': 'application/json', ...authDe(cfg) },
       body: JSON.stringify({
         messaging_product: 'whatsapp',
         to,
@@ -161,9 +179,9 @@ export async function createMessageTemplate(opts: {
   }
 
   try {
-    const res = await fetch(`https://graph.facebook.com/v21.0/${cfg.wabaId}/message_templates`, {
+    const res = await fetch(`${graphDe(cfg)}/${cfg.wabaId}/message_templates`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.accessToken}` },
+      headers: { 'Content-Type': 'application/json', ...authDe(cfg) },
       body: JSON.stringify({
         name:     opts.name,
         language: opts.language ?? 'es',
@@ -189,8 +207,8 @@ export async function estadoPlantillas(): Promise<Map<string, string> | null> {
   const cfg = await getWhatsappConfig();
   if (!cfg?.wabaId) return null;
   try {
-    const res = await fetch(`https://graph.facebook.com/v21.0/${cfg.wabaId}/message_templates?fields=name,status,language&limit=200`, {
-      headers: { Authorization: `Bearer ${cfg.accessToken}` },
+    const res = await fetch(`${graphDe(cfg)}/${cfg.wabaId}/message_templates?fields=name,status,language&limit=200`, {
+      headers: authDe(cfg),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -214,6 +232,8 @@ export async function suscribirAppAWhatsapp(): Promise<{ ok: boolean; reason?: s
   const cfg = await getWhatsappConfig();
   if (!cfg) return { ok: false, reason: 'whatsapp_not_connected' };
   if (!cfg.wabaId) return { ok: false, reason: 'missing_waba_id' };
+  // Con Kapso, el aviso lo manda Kapso a /api/webhooks/kapso (se configura en Kapso, no en Meta).
+  if (cfg.via === 'kapso') return { ok: true };
   try {
     // Con la clave de verificación (generada por la base, migración 0027) se registra además la URL del
     // aviso para esta cuenta (override_callback_uri, documentado en embedded-signup/webhooks/override),
@@ -245,6 +265,8 @@ export async function suscribirAppAWhatsapp(): Promise<{ ok: boolean; reason?: s
 export async function sincronizarCoexistencia(): Promise<{ contactos: string; historial: string }> {
   const cfg = await getWhatsappConfig().catch(() => null);
   if (!cfg?.phoneNumberId) return { contactos: 'sin_numero', historial: 'sin_numero' };
+  // Con Kapso, la sincronización la pide Kapso al conectar con el código QR.
+  if (cfg.via === 'kapso') return { contactos: 'kapso', historial: 'kapso' };
   const pedir = async (sync_type: string) => {
     try {
       const res = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(cfg.phoneNumberId)}/smb_app_data`, {

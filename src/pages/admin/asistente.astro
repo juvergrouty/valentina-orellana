@@ -1,0 +1,294 @@
+---
+export const prerender = false;
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import { supabase } from '../../lib/supabase';
+import { secreto } from '../../lib/secretos';
+import { getWhatsappConfig } from '../../lib/whatsapp';
+import { URL_WEBHOOK_KAPSO, CLAVE_KAPSO_NUMERO, CLAVE_KAPSO_WABA } from '../../lib/kapso';
+import { leerAjustes, type Ajustes } from '../../lib/asistente/motor';
+import { textosBienvenida, textoRiesgo, TEXTO_PASO_A_VALE, TEXTO_NO_ENTIENDO_AUDIO, TEXTO_NO_ENTIENDO_ADJUNTO, TEXTO_GROSERIA, TEXTO_RESPALDO } from '../../lib/asistente/textos';
+import { hayCreadorHoraConLink } from '../../lib/asistente/horaConLink';
+import { FRASES_RIESGO_LEGIBLES, type OrigenContacto } from '../../lib/asistente/reglas';
+
+// Asistente de WhatsApp (22 nov 2026; ver src/lib/asistente/). Interruptor, estado de la conexión,
+// resultados por anuncio y las conversaciones con lo que respondió. Botones → /api/admin/asistente.
+
+type Conv = {
+  id: string; telefono: string; nombre: string | null; estado: string; motivo: string | null; origen: OrigenContacto | null;
+  booking_id: string | null; link_url: string | null; respuestas_total: number; costo_usd: number; ultimo_entrante_at: string | null; creado_at: string;
+};
+type Msg = { id: number; direccion: string; tipo: string; texto: string | null; riesgo: boolean; creado_at: string };
+
+let listo = true;
+let aj: Ajustes | null = null;
+let convs: Conv[] = [];
+let errorCarga = '';
+try {
+  aj = await leerAjustes();
+  const r = await supabase.from('asistente_conversaciones')
+    .select('id, telefono, nombre, estado, motivo, origen, booking_id, link_url, respuestas_total, costo_usd, ultimo_entrante_at, creado_at')
+    .order('actualizado_at', { ascending: false }).limit(300);
+  if (r.error) listo = false; else convs = (r.data ?? []) as Conv[];
+} catch (e) { errorCarga = e instanceof Error ? e.message : String(e); }
+
+const wa = await getWhatsappConfig().catch(() => null);
+const hayClave = !!secreto('ANTHROPIC_API_KEY');
+// Kapso (29 nov 2026): claves en Vercel, ids del número aquí.
+const hayClaveKapso = !!secreto('KAPSO_API_KEY');
+const haySecretoKapso = !!secreto('KAPSO_WEBHOOK_SECRET');
+const { data: kapsoRows } = await supabase.from('settings').select('key, value').in('key', [CLAVE_KAPSO_NUMERO, CLAVE_KAPSO_WABA]);
+const kapso: Record<string, string> = {};
+for (const r of (kapsoRows ?? []) as { key: string; value: string }[]) kapso[r.key] = r.value;
+const { data: costoRow } = await supabase.from('settings').select('value').eq('key', 'asistente_costo_conversacion').maybeSingle();
+const costoConversacion = Number(costoRow?.value) > 0 ? Number(costoRow!.value) : 2400;
+
+// Sesiones pagadas de las horas que dejó el asistente.
+const idsReserva = convs.map((c) => c.booking_id).filter((x): x is string => !!x);
+const pagadas = new Set<string>();
+if (idsReserva.length) {
+  const { data } = await supabase.from('bookings').select('id, status, paid_at').in('id', idsReserva);
+  for (const b of (data ?? []) as { id: string; status: string; paid_at: string | null }[]) if (b.paid_at || b.status === 'confirmed') pagadas.add(b.id);
+}
+
+// Resultados por anuncio (palabra clave del mensaje precargado), solo consultas reales.
+const consultas = convs.filter((c) => c.estado !== 'ignorada');
+const grupos = new Map<string, { conversaciones: number; retenidas: number; pagadas: number }>();
+for (const c of consultas) {
+  const o = c.origen;
+  const clave = o?.palabra_clave ? `Anuncio «${o.palabra_clave}»` : o?.tipo === 'anuncio' ? 'Anuncio (sin palabra clave)' : o?.tipo === 'codigo' ? 'Desde el sitio' : 'Otro';
+  const g = grupos.get(clave) ?? { conversaciones: 0, retenidas: 0, pagadas: 0 };
+  g.conversaciones++;
+  if (c.booking_id) g.retenidas++;
+  if (c.booking_id && pagadas.has(c.booking_id)) g.pagadas++;
+  grupos.set(clave, g);
+}
+const costoClaude = convs.reduce((s, c) => s + Number(c.costo_usd ?? 0), 0);
+
+// Conversación abierta (?c=id)
+const abierta = Astro.url.searchParams.get('c');
+let conv: Conv | null = null;
+let msgs: Msg[] = [];
+if (abierta && /^[0-9a-f-]{36}$/i.test(abierta) && listo) {
+  conv = convs.find((c) => c.id === abierta) ?? null;
+  const { data } = await supabase.from('asistente_mensajes').select('id, direccion, tipo, texto, riesgo, creado_at').eq('conversacion_id', abierta).order('id').limit(300);
+  msgs = (data ?? []) as Msg[];
+}
+
+const ok = Astro.url.searchParams.get('ok');
+const error = Astro.url.searchParams.get('error');
+const fecha = (iso: string | null) => iso ? new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+const clp = (n: number) => '$' + Math.round(n).toLocaleString('es-CL').replace(/,/g, '.');
+const ESTADO: Record<string, string> = { activa: 'Responde el asistente', vale: 'Lo sigues tú', riesgo: 'Riesgo: síguelo tú', pausada: 'Te toca a ti', ignorada: 'No es consulta' };
+const MOTIVO_IGNORADA: Record<string, string> = { paciente_actual: 'Paciente actual', sin_anuncio: 'No llegó desde un anuncio ni el sitio', spam: 'Publicidad o spam', no_escribir: 'Marcada «No escribir»', chat_de_vale: 'Ya le habías escrito tú' };
+const ORIGEN = (o: OrigenContacto | null) => !o ? '—' : o.tipo === 'anuncio' ? `Anuncio${o.palabra_clave ? ` «${o.palabra_clave}»` : ''}` : o.tipo === 'codigo' ? `Sitio (${o.codigo ?? 'código'})` : o.tipo === 'mensaje_anuncio' ? `Mensaje del anuncio «${o.palabra_clave}»` : 'Directo';
+const MODOS = [
+  { v: 'apagado', t: 'Apagado', d: 'No responde nada ni guarda mensajes.' },
+  { v: 'prueba', t: 'Modo prueba', d: 'Solo responde a tu teléfono de prueba.' },
+  { v: 'encendido', t: 'Encendido', d: 'Responde a las consultas nuevas que llegan desde un anuncio o el sitio.' },
+];
+const MODELOS = [
+  { v: 'claude-opus-5-5', t: 'Claude Opus 5.5 (recomendado, el más cuidadoso)', c: 'unos US$27 a 50 al mes con 300 chats' },
+  { v: 'claude-sonnet-5-5', t: 'Claude Sonnet 5.5 (intermedio)', c: 'unos US$14 a 25 al mes con 300 chats' },
+  { v: 'claude-haiku-5-5', t: 'Claude Haiku 5.5 (el más barato, menos cuidadoso)', c: 'menos de US$2 al mes con 300 chats' },
+  { v: 'sin_ia', t: 'Sin IA: solo respuestas fijas', c: 'responde preguntas frecuentes y manda el link de tu agenda, US$0' },
+];
+const vuelta = '/admin/asistente';
+const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).sort().pop() ?? null;
+---
+
+<AdminLayout title="Asistente de WhatsApp" current="/admin/asistente">
+  <div class="p-6 max-w-5xl text-sm">
+    <h1 class="text-xl font-semibold mb-1">Asistente de WhatsApp</h1>
+    <p class="text-gray-600 mb-4">Responde en menos de un minuto a quienes te escriben desde un anuncio o tu sitio: les pregunta qué días les acomodan, les ofrece horas reales de tu agenda y les deja el link de pago. Si hay riesgo o algo que no sabe, se calla y te avisa arriba y por correo. Si tú escribes en un chat desde WhatsApp Business, el asistente se calla en ese chat.</p>
+
+    {ok && <p class="mb-4 p-3 rounded bg-green-50 text-green-800">{ok}</p>}
+    {error && <p class="mb-4 p-3 rounded bg-red-50 text-red-800">{error}</p>}
+    {errorCarga && <p class="mb-4 p-3 rounded bg-red-50 text-red-800">No se pudo cargar la información: {errorCarga}</p>}
+    {!listo && <p class="mb-4 p-3 rounded bg-yellow-50 text-yellow-900">Falta aplicar la actualización de la base de datos 0029. Mientras tanto el asistente no responde nada.</p>}
+
+    <section class="mb-6 p-4 border rounded bg-white">
+      <h2 class="font-semibold mb-2">Antes de encenderlo</h2>
+      <ul class="space-y-1">
+        <li>{listo ? '✅' : '⬜'} Actualización 0029 de la base de datos aplicada.</li>
+        <li>{wa ? '✅' : '⬜'} WhatsApp Business conectado{wa?.via === 'kapso' ? ' por Kapso' : wa ? '' : ' (por Kapso: pasos más abajo, en «Pasos para que lleguen los mensajes»)'}.</li>
+        <li>{hayClave ? '✅' : '⬜'} Clave de Claude en el servidor.</li>
+        <li>{ultimoEntrante ? '✅' : '⬜'} Llegan los mensajes de WhatsApp al sitio{ultimoEntrante ? ` (último: ${fecha(ultimoEntrante)})` : ': se prueba escribiéndote desde otro celular después de conectar Kapso.'}</li>
+        <li>{hayCreadorHoraConLink() ? '✅ Deja la hora guardada con su link de pago.' : '⬜ Todavía no se puede dejar una hora guardada con su link de pago. Mientras tanto, el asistente manda el link de tu agenda con la hora elegida.'}</li>
+      </ul>
+    </section>
+
+    {listo && aj && (
+      <section class="mb-6 p-4 border rounded bg-white">
+        <h2 class="font-semibold mb-2">Encender asistente</h2>
+        <div class="flex flex-wrap gap-3 mb-3">
+          {MODOS.map((m) => (
+            <form method="POST" action="/api/admin/asistente">
+              <input type="hidden" name="accion" value="modo" />
+              <input type="hidden" name="modo" value={m.v} />
+              <input type="hidden" name="redirect" value={vuelta} />
+              <button type="submit" class={`px-4 py-3 rounded border ${aj!.modo === m.v ? 'bg-[#576352] text-white border-[#576352]' : 'bg-white'}`} aria-pressed={aj!.modo === m.v}>
+                <span class="font-semibold">{m.t}</span>
+                <span class="block text-xs opacity-80">{m.d}</span>
+              </button>
+            </form>
+          ))}
+        </div>
+        <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2 mb-3">
+          <input type="hidden" name="accion" value="telefono_prueba" />
+          <input type="hidden" name="redirect" value={vuelta} />
+          <label for="tel-prueba">Teléfono de prueba (otro celular tuyo, no el de la consulta):</label>
+          <input id="tel-prueba" name="telefono" type="tel" class="border rounded px-2 py-1" placeholder="+56 9 1234 5678" value={aj.telefonoPrueba ? `+${aj.telefonoPrueba}` : ''} />
+          <button type="submit" class="px-4 py-3 rounded border">Guardar</button>
+        </form>
+        <details class="mb-3"><summary class="cursor-pointer py-2">Avanzado</summary>
+        <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2 mb-3">
+          <input type="hidden" name="accion" value="modelo" />
+          <input type="hidden" name="redirect" value={vuelta} />
+          <label for="modelo">Modelo de Claude:</label>
+          <select id="modelo" name="modelo" class="border rounded px-2 py-1">
+            {MODELOS.map((m) => <option value={m.v} selected={aj!.modelo === m.v}>{m.t}: {m.c}</option>)}
+          </select>
+          <button type="submit" class="px-4 py-3 rounded border">Guardar</button>
+        </form>
+        <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="accion" value="sin_anuncio" />
+          <input type="hidden" name="valor" value={aj.responderSinAnuncio ? 'false' : 'true'} />
+          <input type="hidden" name="redirect" value={vuelta} />
+          <span>{aj.responderSinAnuncio ? 'También responde a números nuevos que preguntan por terapia, aunque no vengan de un anuncio.' : 'Solo responde a quienes llegan desde un anuncio o desde tu sitio (nunca a familia, amigos ni pacientes).'}</span>
+          <button type="submit" class="px-4 py-3 rounded border">{aj.responderSinAnuncio ? 'Solo anuncios y sitio' : 'Responder también a números nuevos'}</button>
+        </form>
+        </details>
+      </section>
+    )}
+
+    {listo && (
+      <section class="mb-6 p-4 border rounded bg-white overflow-x-auto">
+        <h2 class="font-semibold mb-1">Resultados por anuncio</h2>
+        <p class="text-gray-600 mb-2">Costo estimado con {clp(costoConversacion)} por conversación de anuncio. Claude ha costado US${costoClaude.toFixed(2)} en total.</p>
+        {grupos.size === 0 ? <p>Todavía no hay conversaciones.</p> : (
+          <ul class="grid gap-2 sm:grid-cols-2">
+            {[...grupos.entries()].sort((x, y) => y[1].conversaciones - x[1].conversaciones).map(([k, g]) => (
+              <li class="p-3 rounded border">
+                <p class="font-semibold">{k}</p>
+                <p>{g.conversaciones} {g.conversaciones === 1 ? 'conversación' : 'conversaciones'} · {g.retenidas} {g.retenidas === 1 ? 'hora guardada' : 'horas guardadas'} · {g.pagadas} {g.pagadas === 1 ? 'primera sesión pagada' : 'primeras sesiones pagadas'}</p>
+                {k.startsWith('Anuncio') && <p class="text-gray-600">Costo por sesión pagada: {g.pagadas ? clp((g.conversaciones * costoConversacion) / g.pagadas) : 'aún sin sesiones pagadas'}</p>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )}
+
+    {conv && (
+      <section class="mb-6 p-4 border rounded bg-white" id="conversacion">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h2 class="font-semibold">{conv.nombre || 'Sin nombre'} · +{conv.telefono} · {ESTADO[conv.estado] ?? conv.estado}</h2>
+          <a class="underline" href={vuelta}>Cerrar</a>
+        </div>
+        <p class="text-gray-600 mb-3">Origen: {ORIGEN(conv.origen)}{conv.motivo ? ` · ${conv.estado === 'ignorada' ? (MOTIVO_IGNORADA[conv.motivo] ?? conv.motivo) : conv.motivo}` : ''}{conv.link_url ? ' · Tiene link de pago enviado' : ''}. Los textos se borran solos a los {aj?.retencionDias ?? 7} días. Lo que escribes tú desde WhatsApp Business no se guarda aquí.</p>
+        <ol class="space-y-2 mb-3">
+          {msgs.map((m) => (
+            <li class={`p-2 rounded ${m.direccion === 'entrante' ? 'bg-gray-50' : m.direccion === 'asistente' ? 'bg-green-50 ml-8' : 'bg-blue-50 ml-8'}`}>
+              <span class="text-xs text-gray-500">{m.direccion === 'entrante' ? 'Persona' : m.direccion === 'asistente' ? 'Asistente' : 'Tú'} · {fecha(m.creado_at)}</span>
+              <p class="whitespace-pre-line">{m.riesgo ? 'Mensaje con palabras de riesgo (no se guarda el texto).' : m.texto ?? (m.direccion === 'vale' ? 'Escribiste en el chat.' : m.tipo !== 'text' ? `Mandó un ${m.tipo === 'audio' ? 'audio' : 'archivo'}.` : 'Texto borrado.')}</p>
+            </li>
+          ))}
+        </ol>
+        <div class="flex flex-wrap gap-2">
+          {(conv.estado === 'riesgo' || conv.estado === 'pausada') && (
+            <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="visto" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-4 py-3 rounded border bg-[#576352] text-white">Ya lo atendí</button></form>
+          )}
+          {conv.estado === 'activa' && (
+            <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="tomar" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-4 py-3 rounded border">Lo sigo yo (el asistente se calla)</button></form>
+          )}
+          {(conv.estado === 'vale' || conv.estado === 'pausada' || conv.estado === 'ignorada') && (
+            <form method="POST" action="/api/admin/asistente"><input type="hidden" name="accion" value="devolver" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-4 py-3 rounded border">Devolver al asistente</button></form>
+          )}
+          <a class="px-4 py-3 rounded border" href={`https://wa.me/${conv.telefono}`} target="_blank" rel="noopener">Abrir en WhatsApp</a>
+          <form method="POST" action="/api/admin/asistente" onsubmit="return confirm('¿Borrar los textos de este chat? No se puede deshacer.')"><input type="hidden" name="accion" value="borrar" /><input type="hidden" name="id" value={conv.id} /><input type="hidden" name="redirect" value={`${vuelta}?c=${conv.id}`} /><button class="px-4 py-3 rounded border text-red-700">Borrar los textos</button></form>
+        </div>
+      </section>
+    )}
+
+    {listo && (
+      <section class="mb-6 p-4 border rounded bg-white overflow-x-auto">
+        <h2 class="font-semibold mb-2">Conversaciones</h2>
+        {convs.length === 0 ? <p>Todavía no hay conversaciones.</p> : (
+          <ul class="divide-y">
+            {convs.slice(0, 100).map((c) => (
+              <li>
+                <a class="block py-3" href={`${vuelta}?c=${c.id}#conversacion`}>
+                  <span class="font-semibold underline">{c.nombre || `+${c.telefono}`}</span> · {ESTADO[c.estado] ?? c.estado}
+                  <span class="block text-gray-600">{ORIGEN(c.origen)} · último mensaje {fecha(c.ultimo_entrante_at)}{c.booking_id ? (pagadas.has(c.booking_id) ? ' · Hora pagada' : ' · Hora guardada, falta el pago') : c.link_url ? ' · Se le mandó el link de tu agenda' : ''}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )}
+
+    <details class="mb-6 p-4 border rounded bg-white" open={!ultimoEntrante}>
+      <summary class="font-semibold cursor-pointer">Pasos para que lleguen los mensajes (Kapso)</summary>
+      <p class="text-gray-600 my-2">Tu número se conecta a la API de WhatsApp sin dejar de usar la app (coexistencia) a través de Kapso, un proveedor oficial de Meta. Así no hace falta publicar tu app de Meta «psicologa»: déjala en modo Desarrollo y no pidas otra vez la verificación del negocio. Decidido el 29 de noviembre.</p>
+      <ol class="list-decimal pl-5 space-y-1">
+        <li>Respalda tus chats en la app WhatsApp Business (Configuración → Chats → Copia de seguridad).</li>
+        <li>Crea tu cuenta en kapso.ai con el plan Pro (US$25 al mes; el gratis cuenta 2.000 mensajes al mes, entrantes y salientes, y no alcanza). La contraseña y el código del correo los pones tú.</li>
+        <li>En Kapso, elige «Conectar WhatsApp Business App», entra con Facebook, acepta los permisos y escanea el código QR con tu app. Acepta compartir el historial.</li>
+        <li>En Kapso, abre tu número y copia el «Phone number ID» (y el id de la cuenta de WhatsApp Business, si aparece). Pégalos aquí:
+          <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2 my-2">
+            <input type="hidden" name="accion" value="kapso" />
+            <input type="hidden" name="redirect" value={vuelta} />
+            <label for="kapso-numero">Phone number ID:</label>
+            <input id="kapso-numero" name="numero" inputmode="numeric" class="border rounded px-2 py-1" value={kapso[CLAVE_KAPSO_NUMERO] ?? ''} />
+            <label for="kapso-waba">Id de la cuenta (opcional):</label>
+            <input id="kapso-waba" name="waba" inputmode="numeric" class="border rounded px-2 py-1" value={kapso[CLAVE_KAPSO_WABA] ?? ''} />
+            <button type="submit" class="px-4 py-3 rounded border">Guardar</button>
+          </form>
+        </li>
+        <li>En Kapso, crea una clave de la API (API key). Inventa además una clave secreta larga para el aviso. Pídeme que las ponga en Vercel o ponlas tú: <code>KAPSO_API_KEY</code> {hayClaveKapso ? '✅' : '⬜'} y <code>KAPSO_WEBHOOK_SECRET</code> {haySecretoKapso ? '✅' : '⬜'}. Nunca las pegues en un chat.</li>
+        <li>En Kapso, en tu número → Editar, en «Webhook destination URL» pon <code>{URL_WEBHOOK_KAPSO}</code>, tipo «Meta», con la misma clave secreta del paso anterior.</li>
+        <li>Desde otro celular, escribe a tu WhatsApp de la consulta. Aquí arriba, «Llegan los mensajes de WhatsApp al sitio» tiene que quedar con ✅.</li>
+      </ol>
+      <p class="font-semibold mt-2">Si Kapso no sirve: un segundo número solo para la API (un chip de unos $3.000). Los anuncios pasan a ese número y tu app actual queda igual.</p>
+      <p class="font-semibold mt-2">Después de conectar</p>
+      <ul class="list-disc pl-5 space-y-1">
+        <li><strong>Prueba obligatoria antes de encender:</strong> en «Modo prueba», escríbele al asistente desde tu teléfono de prueba y después contesta tú ese chat desde la app de la consulta. El chat tiene que pasar a «Lo sigues tú» y el asistente no debe volver a escribir. Si no pasa, no lo enciendas y avísame: significa que Kapso no está reenviando lo que tú escribes.</li>
+        <li>Sigues usando tu app igual, con tus chats. Dejan de funcionar las listas de difusión, los mensajes temporales, «ver una vez» y WhatsApp para Windows. Los anuncios siguen llegando al mismo número.</li>
+        <li>Agrega un medio de pago en WhatsApp Manager → Configuración de pagos.</li>
+        <li>Abre la app WhatsApp Business del celular al menos cada 13 días: si no, Meta desconecta el número.</li>
+        <li>Guarda tu teléfono de prueba arriba, elige «Modo prueba» y conversa con el asistente. Si te gusta, elige «Encendido».</li>
+      </ul>
+    </details>
+
+    <details class="mb-6 p-4 border rounded bg-white">
+      <summary class="font-semibold cursor-pointer py-1">Palabras de riesgo (apruébalas antes de encender)</summary>
+      <p class="text-gray-600 my-2">Si un mensaje trae alguna de estas frases, el asistente deja de agendar, responde con las líneas de ayuda, te avisa por correo y no vuelve a escribir en ese chat. Si es un chat que sigues tú o de alguien que ya es paciente, no le escribe nada: solo te avisa.</p>
+      <p class="font-semibold mt-2">Hacerse daño (responde con *4141 y SAMU 131)</p>
+      <ul class="list-disc pl-5">{FRASES_RIESGO_LEGIBLES.suicidio.map((f) => <li>{f}</li>)}</ul>
+      <p class="font-semibold mt-2">Violencia (responde con 133, 149 y SAMU 131)</p>
+      <ul class="list-disc pl-5">{FRASES_RIESGO_LEGIBLES.violencia.map((f) => <li>{f}</li>)}</ul>
+      <p class="text-gray-600 mt-2">{FRASES_RIESGO_LEGIBLES.ademas}</p>
+    </details>
+
+    <section class="mb-6 p-4 border rounded bg-white">
+      <h2 class="font-semibold mb-2">Lo que responde siempre igual</h2>
+      <p class="text-gray-600 mb-3">El resto lo escribe Claude con tus reglas: cercano, corto, sin consejos ni promesas, y solo con horas reales de tu agenda.</p>
+      {[
+        { t: 'Primera respuesta (dos mensajes)', x: textosBienvenida('María').join('\n\n— — —\n\n') },
+        { t: 'Señales de riesgo de hacerse daño', x: textoRiesgo('suicidio') },
+        { t: 'Señales de violencia', x: textoRiesgo('violencia') },
+        { t: 'Cuando el chat pasa a ti', x: TEXTO_PASO_A_VALE },
+        { t: 'Audios', x: TEXTO_NO_ENTIENDO_AUDIO },
+        { t: 'Fotos o archivos', x: TEXTO_NO_ENTIENDO_ADJUNTO },
+        { t: 'Insultos (solo la primera vez)', x: TEXTO_GROSERIA },
+        { t: 'Si algo falla', x: TEXTO_RESPALDO },
+      ].map((b) => (
+        <div class="mb-3">
+          <p class="font-semibold">{b.t}</p>
+          <p class="whitespace-pre-line p-2 rounded bg-green-50">{b.x}</p>
+        </div>
+      ))}
+    </section>
+  </div>
+</AdminLayout>

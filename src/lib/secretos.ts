@@ -27,6 +27,8 @@ export type NombreSecreto =
   | 'FLOW_API_KEY' | 'FLOW_SECRET_KEY' | 'FLOW_SANDBOX_API_KEY' | 'FLOW_SANDBOX_SECRET_KEY'
   | 'GOOGLE_CLIENT_SECRET' | 'GOOGLE_PLACES_API_KEY'
   | 'META_APP_SECRET' | 'INSTAGRAM_ACCESS_TOKEN'
+  // WhatsApp por Kapso (proveedor oficial con coexistencia, 29 nov 2026; ver src/lib/kapso.ts).
+  | 'KAPSO_API_KEY' | 'KAPSO_WEBHOOK_SECRET'
   | 'APIGATEWAY_APIKEY' | 'SII_CLAVE'
   | 'RESEND_WEBHOOK_SECRET'
   // Aviso (webhook) de WhatsApp: clave de verificación que se escribe en el App Dashboard de Meta (18 nov 2026).
@@ -68,6 +70,8 @@ function desdeDev(n: NombreSecreto): string | undefined {
         case 'RESEND_WEBHOOK_SECRET': return import.meta.env.RESEND_WEBHOOK_SECRET;
         case 'WHATSAPP_WEBHOOK_VERIFY_TOKEN': return import.meta.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
         case 'SUMUP_API_KEY': return import.meta.env.SUMUP_API_KEY;
+        case 'KAPSO_API_KEY': return import.meta.env.KAPSO_API_KEY;
+        case 'KAPSO_WEBHOOK_SECRET': return import.meta.env.KAPSO_WEBHOOK_SECRET;
       }
     }
   } catch { /* fuera de Vite (tsx/node:test) import.meta.env no existe */ }
