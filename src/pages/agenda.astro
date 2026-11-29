@@ -376,7 +376,7 @@ const resumenPareja     = resumenGrupo('pareja');
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-7">
             <div class="sm:col-span-2">
-              <label class="label text-stone block mb-2" for="patient_address">Dirección *</label>
+              <label class="label text-stone block mb-2" for="patient_address">Dirección * <span class="normal-case tracking-normal">(va en tu boleta)</span></label>
               <input id="patient_address" type="text" required autocomplete="street-address"
                 placeholder="Calle, número, depto." class="field" />
               <p class="field-error hidden font-body text-xs text-red-500 mt-1">Ingresa tu dirección.</p>
@@ -385,18 +385,6 @@ const resumenPareja     = resumenGrupo('pareja');
               <label class="label text-stone block mb-2" for="patient_comuna">Comuna *</label>
               <input id="patient_comuna" type="text" required autocomplete="address-level2" data-comuna class="field" />
               <p class="field-error hidden font-body text-xs text-red-500 mt-1">Ingresa tu comuna.</p>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-7">
-            <div>
-              <label class="label text-stone block mb-2" for="emergency_name">Contacto de emergencia</label>
-              <input id="emergency_name" type="text" placeholder="Nombre" autocomplete="section-emergencia name" class="field" />
-              <p class="field-error hidden font-body text-xs text-red-500 mt-1">Revisa el nombre de tu contacto de emergencia.</p>
-            </div>
-            <div>
-              <label class="label text-stone block mb-2" for="emergency_phone">Teléfono de emergencia</label>
-              <input id="emergency_phone" type="tel" data-validar-telefono placeholder="+56 9 1234 5678" autocomplete="section-emergencia tel" class="field" />
-              <p class="field-error hidden font-body text-xs text-red-500 mt-1">Revisa el teléfono de tu contacto de emergencia.</p>
             </div>
           </div>
           <div>
@@ -415,6 +403,26 @@ const resumenPareja     = resumenGrupo('pareja');
               Si hay peligro inmediato, llama al <a href="tel:133" class="underline">133</a>.
             </p>
           </div>
+          <!-- Datos opcionales plegados (29 nov 2026, auditoría de conversión): en el
+               celular el formulario ocupaba 2,4 pantallas. Contacto de emergencia,
+               fecha de nacimiento y comentario siguen disponibles en «Agregar más
+               datos». El motivo de consulta queda a la vista porque en pareja
+               muestra la nota de violencia (1455). -->
+          <details id="datos-opcionales" class="border border-dust px-4 py-3 group">
+            <summary class="label text-stone cursor-pointer select-none py-1">Agregar más datos (opcional): contacto de emergencia, fecha de nacimiento y comentario</summary>
+            <div class="flex flex-col gap-7 mt-6">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-7">
+            <div>
+              <label class="label text-stone block mb-2" for="emergency_name">Contacto de emergencia</label>
+              <input id="emergency_name" type="text" placeholder="Nombre" autocomplete="section-emergencia name" class="field" />
+              <p class="field-error hidden font-body text-xs text-red-500 mt-1">Revisa el nombre de tu contacto de emergencia.</p>
+            </div>
+            <div>
+              <label class="label text-stone block mb-2" for="emergency_phone">Teléfono de emergencia</label>
+              <input id="emergency_phone" type="tel" data-validar-telefono placeholder="+56 9 1234 5678" autocomplete="section-emergencia tel" class="field" />
+              <p class="field-error hidden font-body text-xs text-red-500 mt-1">Revisa el teléfono de tu contacto de emergencia.</p>
+            </div>
+          </div>
           <div>
             <label class="label text-stone block mb-2" for="patient_birthdate">Fecha de nacimiento</label>
             <input id="patient_birthdate" type="date" autocomplete="bday" min="1900-01-01" class="field" />
@@ -426,6 +434,8 @@ const resumenPareja     = resumenGrupo('pareja');
               placeholder="Puedes describir brevemente tu situación..."
               class="field resize-none"></textarea>
           </div>
+            </div>
+          </details>
           <div class="bg-warm border border-dust p-4 text-left">
             <p class="label text-stone mb-2">Condiciones del servicio</p>
             <ul class="font-body text-xs text-stone leading-relaxed space-y-1 pl-3 list-disc">
@@ -1415,6 +1425,8 @@ const resumenPareja     = resumenGrupo('pareja');
       // Con un formulario largo, en el celular el error puede quedar fuera de la
       // pantalla: se lleva la vista al primer campo con problema.
       const primerError = document.querySelector('#patient-form .field-error:not(.hidden)');
+      // Si el error está en «Agregar más datos», se abre para que se vea.
+      const plegado = primerError?.closest('details'); if (plegado) plegado.open = true;
       primerError?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       const previo = primerError?.previousElementSibling;
       const campo = previo?.matches('input,select,textarea') ? previo : (previo?.querySelector('input') ?? previo?.querySelector('select, textarea'));
