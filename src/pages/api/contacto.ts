@@ -28,6 +28,9 @@ export const POST: APIRoute = async ({ request }) => {
   const email   = (body.email ?? '').trim();
   const motivo  = (body.motivo ?? '').trim();
   const mensaje = (body.mensaje ?? '').trim();
+  // WhatsApp opcional (29 nov 2026). Solo dígitos, espacios y + ( ) - .; si no calza, se ignora.
+  const telRaw  = String(body.telefono ?? '').trim().slice(0, 25);
+  const telefono = /^[\d\s()+.-]{8,25}$/.test(telRaw) ? telRaw : '';
 
   // Campo trampa (invisible para personas): si viene lleno es un bot. Se responde
   // "ok" sin enviar nada, para que no sepa que fue descartado.
@@ -97,7 +100,7 @@ export const POST: APIRoute = async ({ request }) => {
   const { data: notifRow } = await supabase.from('settings').select('value').eq('key', 'notification_email').maybeSingle();
   const adminEmail = notifRow?.value || ADMIN_EMAIL_FALLBACK;
 
-  const res = await sendContactFormEmail({ nombre, email, motivo, mensaje }, adminEmail);
+  const res = await sendContactFormEmail({ nombre, email, telefono, motivo, mensaje }, adminEmail);
   if (!res.sent) return json({ ok: false, error: 'No se pudo enviar el mensaje. Intenta por WhatsApp.' }, 502);
   await logInfo('contacto/enviado', `Mensaje de contacto de ${nombre}`, { ip });
 

@@ -148,7 +148,7 @@ const mostrarAgendarFlotante = !sinMenu && !['/agenda', '/reagendar', '/confirma
 // a seguir, reagendar (clave firmada), recuperar (token) y el enlace propio de la sesión
 // (/sesion/<código>, 18 oct 2026). Re-auditoría 4 oct 2026.
 const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
-  && !/^\/(pagar|consentimiento|pasos-a-seguir|sesion)(\/|$)/.test(ruta);
+  && !/^\/(pagar|consentimiento|pasos-a-seguir|sesion|admin)(\/|$)/.test(ruta);
 ---
 
 <!doctype html>
@@ -163,7 +163,10 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
     <link rel="preload" href="/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="facebook-domain-verification" content="jvyq3gto3vw9mqgkpvusajy6srs890" />
     <!-- Google Tag Manager -->
-    {cargarGTM && <script is:inline>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+    {/* Solo en el dominio real (29 nov 2026): Meta recibía datos de las vistas
+        previas de Vercel (valentina-orellana-git-…vercel.app) y de localhost, lo
+        que ensucia públicos y mediciones de anuncios. */}
+    {cargarGTM && <script is:inline>if(location.hostname==='www.valentinaorellana.cl')(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
     new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
     j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
@@ -230,12 +233,16 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
         Agendar sesión
       </a>
     )}
-    {/* Aparece recién al bajar (auditoría 15 oct 2026): arriba ya está el botón
-        principal de la página, y al abrir se veían dos "Agendar" tapando el texto. */}
+    {/* Se muestra cuando no hay otro botón «Agendar» a la vista (29 nov 2026).
+        Antes aparecía recién al bajar (auditoría 15 oct 2026, para no ver dos
+        «Agendar» juntos), pero en el inicio del celular el botón principal queda
+        bajo la foto y la primera pantalla no tenía ninguno. Sigue sin haber dos
+        a la vez. */}
     {mostrarAgendarFlotante && <script is:inline>(function(){
       var b=document.getElementById('agendar-flotante');if(!b)return;
-      function f(){var h=window.innerHeight,corta=document.documentElement.scrollHeight-h<h*0.6,on=corta||window.scrollY>h*0.6;b.style.opacity=on?'1':'0';b.style.transform=on?'none':'translateY(1rem)';b.style.pointerEvents=on?'auto':'none';b.tabIndex=on?0:-1;if(on)b.removeAttribute('aria-hidden');else b.setAttribute('aria-hidden','true');}
-      f();window.addEventListener('scroll',f,{passive:true});
+      function otroVisible(){var h=window.innerHeight,ls=document.querySelectorAll('a[href="/agenda"],a[href^="/agenda?"],a[href^="/agenda#"]');for(var i=0;i<ls.length;i++){var a=ls[i];if(a===b||!a.offsetParent)continue;var r=a.getBoundingClientRect();if(r.width>0&&r.bottom>0&&r.top<h-80)return true;}return false;}
+      function f(){var on=!otroVisible();b.style.opacity=on?'1':'0';b.style.transform=on?'none':'translateY(1rem)';b.style.pointerEvents=on?'auto':'none';b.tabIndex=on?0:-1;if(on)b.removeAttribute('aria-hidden');else b.setAttribute('aria-hidden','true');}
+      f();window.addEventListener('scroll',f,{passive:true});window.addEventListener('resize',f);
     })();</script>}
 
     <!-- Botón flotante WhatsApp (en /agenda más arriba: no tapa el sello de reCAPTCHA).

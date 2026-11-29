@@ -1091,9 +1091,14 @@ function escapeHtml(s: string | null | undefined) {
 export async function sendContactFormEmail(data: {
   nombre:  string;
   email:   string;
+  telefono?: string;
   motivo?: string;
   mensaje?: string;
 }, adminEmail: string): Promise<{ sent: boolean; reason?: string }> {
+  // Link directo a WhatsApp si dejó su número (9 dígitos chilenos → 56 delante).
+  const telDig = (data.telefono ?? '').replace(/\D/g, '');
+  const telWa  = telDig.length === 9 ? '56' + telDig : telDig;
+  const waLink = telWa.length >= 10 && telWa.length <= 15 ? `https://wa.me/${telWa}` : '';
   const client = getResend();
   if (!client) return { sent: false, reason: 'RESEND_API_KEY no configurado' };
 
@@ -1123,6 +1128,8 @@ export async function sendContactFormEmail(data: {
               <td style="padding:0.35rem 0;font-weight:500;">${escapeHtml(data.nombre)}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Correo</td>
               <td style="padding:0.35rem 0;">${escapeHtml(data.email)}</td></tr>
+          ${data.telefono ? `<tr><td style="padding:0.35rem 0;color:#6B6860;">WhatsApp</td>
+              <td style="padding:0.35rem 0;">${waLink ? `<a href="${waLink}" style="color:#576352;">${escapeHtml(data.telefono)}</a>` : escapeHtml(data.telefono)}</td></tr>` : ''}
           ${data.motivo ? `<tr><td style="padding:0.35rem 0;color:#6B6860;">Motivo</td>
               <td style="padding:0.35rem 0;">${escapeHtml(data.motivo)}</td></tr>` : ''}
         </table>
