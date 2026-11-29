@@ -6,15 +6,19 @@ export type Paso = '1A' | '1B' | '2A' | '3A' | '4A';
 
 export type DatosTexto = { nombre: string; fecha?: string; enlace?: string };
 
+// Frase de salida en 1B y 3A (aprobada por Vale el 29 nov 2026, Ley 21.719: derecho de oposición).
+// Las plantillas de WhatsApp de 1B y 3A pasaron a _v2 por este cambio.
+export const SALIDA = 'Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.';
+
 const hola = (nombre: string) => (nombre ? `Hola ${nombre}` : 'Hola');
 
 /** Texto de WhatsApp (texto libre, dentro de la ventana de 24 horas). */
 export function textoWhatsapp(paso: Paso, d: DatosTexto): string {
   switch (paso) {
     case '1A': return `${hola(d.nombre)}, ¿cómo estás? Cuéntame qué días y horarios te acomodan, y coordinamos tu primera sesión.`;
-    case '1B': return `${hola(d.nombre)}, si todavía quieres empezar, me escribes con los días que te sirven y lo vemos.`;
+    case '1B': return `${hola(d.nombre)}, si todavía quieres empezar, me escribes con los días que te sirven y lo vemos. Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.`;
     case '2A': return `${hola(d.nombre)}, ¿cómo vas? Cuéntame qué días y horarios te acomodan para tu próxima sesión.`;
-    case '3A': return `${hola(d.nombre)}, ¿cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos.`;
+    case '3A': return `${hola(d.nombre)}, ¿cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos. Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.`;
     case '4A': return `${hola(d.nombre)}, ¿cómo estás? La sesión del ${d.fecha} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: ${d.enlace}`;
   }
 }
@@ -26,9 +30,9 @@ export function correoSeguimiento(paso: Paso, d: DatosTexto): { asunto: string; 
   const saludo = `${hola(d.nombre)}:`;
   switch (paso) {
     case '1A': return { asunto: 'Tu primera sesión con Valentina Orellana', saludo, parrafos: ['Te escribo para saber si todavía quieres empezar terapia. Cuéntame qué días y horarios te acomodan y coordinamos tu primera sesión.'] };
-    case '1B': return { asunto: 'Seguimos en contacto', saludo, parrafos: ['Si todavía quieres empezar, me escribes con los días que te sirven y lo vemos.'] };
+    case '1B': return { asunto: 'Seguimos en contacto', saludo, parrafos: ['Si todavía quieres empezar, me escribes con los días que te sirven y lo vemos.', SALIDA] };
     case '2A': return { asunto: 'Tu próxima sesión', saludo, parrafos: ['¿Cómo vas? Cuéntame qué días y horarios te acomodan para tu próxima sesión.'] };
-    case '3A': return { asunto: 'Quería saber de ti', saludo, parrafos: ['¿Cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos.'] };
+    case '3A': return { asunto: 'Quería saber de ti', saludo, parrafos: ['¿Cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos.', SALIDA] };
     case '4A': return { asunto: 'Sesión pendiente de pago', saludo, parrafos: [`¿Cómo estás? La sesión del ${d.fecha} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso.`, `Te dejo el enlace: ${d.enlace}`] };
   }
 }
@@ -56,9 +60,9 @@ export const IDIOMA_PLANTILLAS = 'es';
 
 export const PLANTILLAS: PlantillaSeguimiento[] = [
   { paso: '1A', nombre: 'seguimiento_consulta_1a', categoria: 'MARKETING', cuerpo: 'Hola {{1}}, ¿cómo estás? Cuéntame qué días y horarios te acomodan, y coordinamos tu primera sesión.', ejemplo: ['Camila'] },
-  { paso: '1B', nombre: 'seguimiento_consulta_1b', categoria: 'MARKETING', cuerpo: 'Hola {{1}}, si todavía quieres empezar, me escribes con los días que te sirven y lo vemos.', ejemplo: ['Camila'] },
+  { paso: '1B', nombre: 'seguimiento_consulta_1b_v2', categoria: 'MARKETING', cuerpo: 'Hola {{1}}, si todavía quieres empezar, me escribes con los días que te sirven y lo vemos. Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.', ejemplo: ['Camila'] },
   { paso: '2A', nombre: 'seguimiento_proxima_sesion_2a', categoria: 'UTILITY', cuerpo: 'Hola {{1}}, ¿cómo vas? Cuéntame qué días y horarios te acomodan para tu próxima sesión.', ejemplo: ['Camila'] },
-  { paso: '3A', nombre: 'seguimiento_retomar_3a', categoria: 'MARKETING', cuerpo: 'Hola {{1}}, ¿cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos.', ejemplo: ['Camila'] },
+  { paso: '3A', nombre: 'seguimiento_retomar_3a_v2', categoria: 'MARKETING', cuerpo: 'Hola {{1}}, ¿cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos. Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.', ejemplo: ['Camila'] },
   { paso: '4A', nombre: 'seguimiento_pago_pendiente_4a', categoria: 'UTILITY', cuerpo: 'Hola {{1}}, ¿cómo estás? La sesión del {{2}} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: {{3}}\n\nValentina Orellana, Psicóloga', ejemplo: ['Camila', 'martes 17 de noviembre', 'https://www.valentinaorellana.cl/pagar/ejemplo'] },
 ];
 
