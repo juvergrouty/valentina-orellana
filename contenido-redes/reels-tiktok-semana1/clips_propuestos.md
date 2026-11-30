@@ -8,7 +8,7 @@ Los tiempos son en segundos del archivo original. Las Capsula*.MOV tienen subtí
 |---|---|---|---|---|---|---|
 | 1 ★ | Capsula2.MOV | 40,95–52,45 | 11,5 s | «No te falta leer más.» | No te falta entender más | Entender no basta |
 | 2 ★ | Capsula4.MOV | 25,40–36,15 | 10,8 s | «Un mensaje más corto se siente como rechazo.» | Un mensaje más corto no siempre es rechazo | Ansiedad en la pareja |
-| 3 ★ | Capsula6.MOV | 46,30–61,45 | 15,2 s | «Vuelves a relaciones que te desordenan.» | La ansiedad no es química | Vínculos |
+| 3 ★ | Capsula6.MOV | 46,30–61,45 | 15,2 s | «Vuelves a relaciones que te desordenan.» | La ansiedad se confunde con química | Vínculos |
 | 4 ★ | Capsula5.MOV | 0,00–9,45 | 9,5 s | «Si antes de decidir necesitas calcular cómo se va a sentir el otro…» | ¿Empatía o pedir permiso? | Límites |
 | 5 ★ | Capsula4.MOV | 0,00–11,95 | 12,0 s | «Tú no respondes desde lo que sabes. Respondes desde lo que temes.» | Respondes desde lo que temes | Activación |
 | 6 ★ | Capsula4.MOV | 58,10–71,95 | 13,8 s | «¿Por qué hice esto si yo ya sabía?» | Saberlo en calma no basta | Activación |
@@ -44,3 +44,10 @@ Los tiempos son en segundos del archivo original. Las Capsula*.MOV tienen subtí
 ## Archivos
 
 `hoja_contacto_clips.jpg`: un cuadro de cada uno de los 19 clips, numerados como en la tabla.
+
+## Zonas seguras (actualizado 29 nov)
+
+- Los subtítulos tienen la base del último renglón en y ≤ 1240 (64 % de la altura) y nunca entran al 15 % derecho, donde van los botones de TikTok. Los títulos quedan bajo el 12 % superior.
+- En TikTok, el video sube 170 px y abajo queda una franja #22291F, que es justo la zona que tapa la interfaz. Así el subtítulo cae a la altura del mentón y del cuello. En algunos clips (2, 9, 10 y 11) roza el mentón, porque ahí el encuadre es más cerrado.
+- En IG, la ventana 4:5 se achicó a 640x800 y quedó centrada sobre el crema. El subtítulo va encima del video, sobre la parte baja de la ventana.
+- `hoja_contacto_revision_interna.jpg` es solo para revisión interna. La línea roja marca y = 1240 y las naranjas marcan el 12 % superior y el 15 % derecho.
