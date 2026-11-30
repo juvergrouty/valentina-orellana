@@ -25,6 +25,7 @@ export const CANALES_CONSULTA = [
   'Google orgánico',
   'Psychology Today',
   'Doctoralia',
+  'Inteligencia artificial (ChatGPT u otra)',
   'Recomendación',
   'Paciente que vuelve',
   'Otro',

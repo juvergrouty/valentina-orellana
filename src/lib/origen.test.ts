@@ -1,7 +1,7 @@
 // Pruebas del origen marcado a mano (22 nov 2026). Correr: pnpm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { origenManual, unirOrigen, utmEnUrl } from './origen';
+import { calcularCanal, origenManual, unirOrigen, utmEnUrl } from './origen';
 
 test('origen manual: canal elegido, o calculado desde los UTM', () => {
   assert.equal(origenManual({ canal: '', via: 'panel' }), null);
@@ -26,4 +26,12 @@ test('unir con el navegador: conserva el canal de Vale', () => {
 test('UTM en el link', () => {
   assert.equal(utmEnUrl('https://x.cl/hora/t', { utm_source: 'whatsapp', utm_campaign: 'c1' }), 'https://x.cl/hora/t?utm_source=whatsapp&utm_campaign=c1');
   assert.equal(utmEnUrl('https://x.cl/hora/t', null), 'https://x.cl/hora/t');
+});
+
+test('inteligencia artificial antes que Google y Bing (29 nov 2026)', () => {
+  assert.equal(calcularCanal(null, { referrer_host: 'gemini.google.com' }), 'Inteligencia artificial (ChatGPT u otra)');
+  assert.equal(calcularCanal(null, { referrer_host: 'copilot.microsoft.com' }), 'Inteligencia artificial (ChatGPT u otra)');
+  assert.equal(calcularCanal(null, { referrer_host: 'chatgpt.com' }), 'Inteligencia artificial (ChatGPT u otra)');
+  assert.equal(calcularCanal(null, { referrer_host: 'google.com' }), 'Google orgánico');
+  assert.equal(calcularCanal(null, { referrer_host: 'www.bing.com' }), 'Buscador (otro)');
 });

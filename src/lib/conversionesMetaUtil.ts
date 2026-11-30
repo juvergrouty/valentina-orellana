@@ -210,7 +210,7 @@ export type Evidencia = 'clic del anuncio' | 'UTM del anuncio' | 'mensaje del an
 const PAGADO = /^(cpc|ppc|paid|paid_social|paidsocial|ads?|anuncio|ctwa|mensaje_anuncio|cpm)$/;
 const META = /facebook|instagram|^fb$|^ig$|^meta$/;
 const ORGANICOS = ['Instagram', 'Facebook', 'Instagram (sin anuncio)', 'Facebook (sin anuncio)', 'TikTok', 'Google orgánico',
-  'Recomendación', 'Doctoralia', 'Psychology Today', 'LinkedIn', 'IA (ChatGPT u otra)', 'Buscador (otro)', 'Paciente que vuelve'];
+  'Recomendación', 'Doctoralia', 'Psychology Today', 'LinkedIn', 'IA (ChatGPT u otra)', 'Inteligencia artificial (ChatGPT u otra)', 'Buscador (otro)', 'Paciente que vuelve'];
 
 /**
  * De dónde llegó un pago, en 4 grupos fijos, y qué tan seguro es. Nunca inventa: si no hay

@@ -274,6 +274,7 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
       else if(/facebook/.test(r))f='te vi en Facebook';
       else if(/psychologytoday|psicologiahoy/.test(s+r))f='vi tu perfil en Psychology Today';
       else if(/doctoralia/.test(s+r))f='vi tu perfil en Doctoralia';
+      else if(/chatgpt|openai|perplexity|claude|gemini|copilot/.test(s+r))f='te encontré por inteligencia artificial';
       else if(/^(www\.)?google\.[a-z.]+$|googlequicksearchbox/.test(r)||s==='google')f='encontré tu página en Google';
       if(!f)return;
       var a=document.querySelectorAll('a[href^="https://wa.me/56972735696"]');
