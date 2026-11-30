@@ -29,7 +29,10 @@ import { tieneSesionVigente } from './transcriptor/etiquetaConsentimiento';
 // la v3 (y la v1, decisión de Vale del 19 oct) siguen vigentes para quienes ya
 // firmaron: su texto queda en su text_snapshot, y con accept_recording = true
 // siguen habilitando grabar.
-export const CONSENT_VERSION = '2026-10-v4';
+// v5 (29 nov 2026, texto de Valentina): agrega «Si te atiendes desde fuera de Chile» (desde Chile, bajo la
+// ley chilena, y el número de emergencias del país donde está la persona, porque el *4141 solo funciona en
+// Chile). La v1 a v4 siguen vigentes para quienes ya firmaron: su texto queda en su text_snapshot.
+export const CONSENT_VERSION = '2026-11-v5';
 
 export const RESPONSABLE = {
   nombre: 'Valentina Orellana',
@@ -57,6 +60,12 @@ export function consentSections(contactEmail: string): ConsentSection[] {
       parrafos: [
         'La terapia es un proceso colaborativo: no garantiza resultados, puede traer emociones difíciles y puedes dejarla cuando quieras. Las sesiones duran 50 minutos; reagendar es gratis avisando con 24 horas; con menos aviso, la sesión se considera realizada. Si otro profesional te ayudaría o la terapia no te sirve, te propondré una derivación.',
         'Este espacio no atiende urgencias. En crisis, llama al *4141 (gratis, 24/7), a Salud Responde 600 360 7777 o al SAMU 131, o ve a urgencias.',
+      ],
+    },
+    {
+      titulo: 'Si te atiendes desde fuera de Chile',
+      parrafos: [
+        'Atiendo desde Chile, como psicóloga titulada y registrada en la Superintendencia de Salud, y ejerzo bajo la ley chilena. Si estás fuera de Chile, en una urgencia llama al número de emergencias del país donde estás.',
       ],
     },
     {

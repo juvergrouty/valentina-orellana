@@ -27,11 +27,11 @@ test('versiones (decisión de Vale 19 oct): v1, v2, v3 y posteriores sirven para
 // v4 corta (17 oct): la versión que firman los pacientes nuevos también habilita grabar, y las
 // firmas v2/v3 previas siguen valiendo. Se lee CONSENT_VERSION del archivo (consent.ts importa
 // supabase, que exige variables de entorno) para que la prueba falle si la versión vigente no cuenta.
-test('v4 vigente (consent.ts) habilita grabar; v2 y v3 ya firmadas siguen valiendo', () => {
+test('v5 vigente (consent.ts) habilita grabar; v2 y v3 ya firmadas siguen valiendo', () => {
   const fuente = readFileSync(new URL('../consent.ts', import.meta.url), 'utf8');
   const vigente = /export const CONSENT_VERSION = '([^']+)'/.exec(fuente)?.[1];
-  assert.equal(vigente, '2026-10-v4');
-  assert.equal(numeroVersion(vigente), 4);
+  assert.equal(vigente, '2026-11-v5');
+  assert.equal(numeroVersion(vigente), 5);
   assert.equal(esVersionGrabacion(vigente), true);
   assert.equal(evaluar('individual', [fila({ version: vigente })]).puede, true);
   assert.equal(evaluar('individual', [fila({ version: vigente, accept_recording: false })]).puede, false);
