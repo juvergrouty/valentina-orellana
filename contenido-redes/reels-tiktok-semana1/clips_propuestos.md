@@ -49,5 +49,5 @@ Los tiempos son en segundos del archivo original. Las Capsula*.MOV tienen subtí
 
 - Los subtítulos tienen la base del último renglón en y ≤ 1240 (64 % de la altura) y nunca entran al 15 % derecho, donde van los botones de TikTok. Los títulos quedan bajo el 12 % superior.
 - En TikTok, el video sube 170 px y abajo queda una franja #22291F, que es justo la zona que tapa la interfaz. Así el subtítulo cae a la altura del mentón y del cuello. En algunos clips (2, 9, 10 y 11) roza el mentón, porque ahí el encuadre es más cerrado.
-- En IG, la ventana 4:5 se achicó a 640x800 y quedó centrada sobre el crema. El subtítulo va encima del video, sobre la parte baja de la ventana.
+- En IG, el video va a pantalla completa con el mismo encuadre subido de TikTok. Arriba hay una banda #22291F (0 a ~410 px) con la firma y el título en Domine crema, ambos bajo el 12 % superior. Los subtítulos tienen estilo editorial: caja crema #F2EADF semitransparente, texto #22291F, sin palabra resaltada y base ≤ 1240. IG y TikTok se distinguen por estilo, no por tamaño.
 - `hoja_contacto_revision_interna.jpg` es solo para revisión interna. La línea roja marca y = 1240 y las naranjas marcan el 12 % superior y el 15 % derecho.
