@@ -1,0 +1,89 @@
+---
+// Preguntas frecuentes en el inicio (30 nov 2026, pedido de Valentina).
+// Google y los asistentes de inteligencia artificial (ChatGPT, Gemini) llegan
+// primero al inicio, que es la web que enlaza el perfil de Google. Antes las
+// respuestas sobre precio, Isapre, online y primera sesión estaban solo en
+// /precios y en las páginas de servicio. Los valores salen de la base, igual
+// que en /precios, para que nunca queden desactualizados.
+import { supabase } from '../../lib/supabase';
+import { DIRECCION } from '../../data/consulta';
+
+const { data: services, error } = await supabase
+  .from('services_catalog')
+  .select('name, price, modality, price_online, price_presencial')
+  .eq('visible', true)
+  .order('sort_order')
+  .order('created_at');
+if (error) Astro.response.headers.set('Cache-Control', 'no-store');
+
+const clp = (n: number) =>
+  new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+
+const lineas = (services ?? [])
+  .map(s => {
+    if (s.modality === 'ambos' && s.price_online && s.price_presencial) {
+      return s.price_online === s.price_presencial
+        ? `${s.name}: ${clp(s.price_online)}, online o presencial.`
+        : `${s.name}: ${clp(s.price_online)} online y ${clp(s.price_presencial)} presencial.`;
+    }
+    return s.price ? `${s.name}: ${clp(s.price)}.` : '';
+  })
+  .filter(Boolean);
+
+const precio = lineas.length
+  ? `La atención es particular. Los valores por sesión son:\n${lineas.map(l => `• ${l}`).join('\n')}\nSe paga en línea al reservar, con Webpay, MACH o tarjeta.`
+  : 'La atención es particular. Puedes ver los valores en la página de precios o escribirme por WhatsApp.';
+
+const faq = [
+  { q: '¿Cuánto cuesta una sesión?', a: precio, link: { href: '/precios', label: 'Ver precios y condiciones' } },
+  {
+    q: '¿Mi Isapre me reembolsa las sesiones?',
+    a: 'Por cada sesión te entrego boleta de honorarios para que pidas el reembolso en tu Isapre o en tu seguro complementario. Cuánto te devuelven depende de tu plan, así que conviene revisar la cobertura de "consulta psicológica" antes de empezar. En terapia de pareja la cobertura cambia mucho de un plan a otro. No tengo convenio con Fonasa.',
+  },
+  {
+    q: '¿Atiendes online?',
+    a: 'Sí. Atiendo online por Google Meet a adultos y parejas en todo Chile, y también a personas que viven fuera del país. Solo necesitas un lugar privado, audífonos y una buena conexión. Si prefieres venir, atiendo presencial en Las Condes.',
+    link: { href: '/terapia-online', label: 'Más sobre la terapia online' },
+  },
+  {
+    q: '¿Cómo es la primera sesión?',
+    a: 'Es una sesión de 50 minutos para conocernos. Me cuentas qué te trae y qué te gustaría que cambiara, y al final definimos juntos cómo seguir. En terapia de pareja los escucho a los dos, sin buscar culpables. Es una sesión pagada, igual que las siguientes, y no te compromete a continuar.',
+  },
+  {
+    q: '¿Dónde está la consulta presencial?',
+    a: `En ${DIRECCION.calle}, ${DIRECCION.detalle}, ${DIRECCION.comuna}. Al reservar te llegan las indicaciones para llegar.`,
+  },
+];
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faq.map(f => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+};
+---
+
+<script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />
+
+<section id="preguntas" class="bg-warm border-t border-dust py-14 md:py-section">
+  <div class="container-site max-w-3xl">
+    <p class="label mb-3">Preguntas frecuentes</p>
+    <h2 class="section-title mb-8">Antes de reservar</h2>
+    <div class="divide-y divide-dust border-y border-dust">
+      {faq.map(f => (
+        <details class="group py-5">
+          <summary class="cursor-pointer list-none flex justify-between gap-4 font-body text-base text-ink font-medium">
+            {f.q}<span aria-hidden="true" class="text-forest transition-transform group-open:rotate-45">+</span>
+          </summary>
+          <p class="body-sm text-[#55524b] font-normal mt-3 whitespace-pre-line">{f.a}</p>
+          {f.link && (
+            <a href={f.link.href} class="inline-block mt-3 body-sm text-forest underline underline-offset-4 hover:text-ink">{f.link.label}</a>
+          )}
+        </details>
+      ))}
+    </div>
+    <div class="mt-8 flex flex-col sm:flex-row gap-4">
+      <a href="/agenda" class="btn-dark justify-center" data-cta="home_faq_agenda">Ver horarios disponibles</a>
+      <a href="https://wa.me/56972735696?text=Hola%20Valentina%2C%20tengo%20una%20pregunta%20antes%20de%20reservar." target="_blank" rel="noopener" class="btn-outline justify-center" data-cta="home_faq_whatsapp">Preguntar por WhatsApp</a>
+    </div>
+  </div>
+</section>
