@@ -34,6 +34,28 @@ const priceAnswer = serviceLines
 
 const faq = [
   {
+    q: '¿Cuáles son los valores de las sesiones?',
+    a: priceAnswer,
+  },
+  {
+    q: '¿Mi Isapre me reembolsa las sesiones?',
+    a: 'Puede que la terapia esté más a tu alcance de lo que crees. La atención es particular y no tengo convenio con Fonasa, pero por cada sesión te entrego boleta de honorarios para que pidas reembolso en tu Isapre. La Ley 21.331 de Salud Mental prohíbe que las Isapres discriminen la salud mental en sus coberturas, así que tu plan no debería cubrir una sesión de psicoterapia peor que una atención de salud física.\n\nCuánto te devuelven depende de tu plan: antes de empezar, revisa en tu Isapre la cobertura de "consulta psicológica". En terapia de pareja, consulta en tu Isapre cómo la cubre.\n\nSi te rechazan el reembolso o te pagan menos de lo que corresponde, reclama por escrito en tu Isapre. Si no responde en 15 días hábiles o no estás de acuerdo con su respuesta, puedes reclamar en la Superintendencia de Salud.',
+    link: { href: 'https://www.superdesalud.gob.cl/tramites/reclamo-contra-fonasa-o-isapres/', label: 'Reclamar en la Superintendencia de Salud' },
+  },
+  {
+    q: '¿Atiendes online?',
+    a: 'Sí. Atiendo online por Google Meet a adultos y parejas en todo Chile, y también si vives fuera del país. Las sesiones online tienen la misma duración y el mismo cuidado que las presenciales. Solo necesitas un lugar privado, audífonos y una conexión estable.',
+    link: { href: '/terapia-online', label: 'Más sobre la terapia online' },
+  },
+  {
+    q: '¿Online o presencial: cuál me conviene?',
+    a: 'Las dos duran lo mismo y tienen el mismo nivel de cuidado. Si te cuesta encontrar tiempo para trasladarte, lo online suele ser más fácil de sostener. Si prefieres salir de tu casa y tener un lugar distinto para la terapia, lo presencial en Las Condes puede acomodarte mejor. Si tienes dudas, lo conversamos.',
+  },
+  {
+    q: '¿Cómo es la primera sesión?',
+    a: 'La primera sesión es para conocernos. Me cuentas qué te trae y qué te gustaría que cambiara, y al final definimos juntos cómo seguir. Si es terapia de pareja, los escucho a los dos, sin buscar culpables.\n\nDura lo mismo que las demás sesiones y se paga igual que ellas. Puede ser online o presencial en Las Condes, y no te compromete a continuar.',
+  },
+  {
     q: '¿Qué temas trabajas?',
     a: 'Estos son algunos de los motivos por los que las personas llegan a consulta:\n\n• Me cuesta decir que no\n• Siento culpa al descansar o poner límites\n• Nunca es suficiente\n• Lo entiendo todo y aun así no cambio\n• Lo que viví en mi infancia me sigue pesando\n• Ansiedad y estrés\n• Ánimo bajo\n• Duelos y pérdidas\n• Siento que tengo que ser otra persona para que me quieran\n• Mi pareja y yo nos estamos alejando\n• Siempre me las he arreglado sin ayuda\n• Soy una persona altamente sensible (PAS)\n• La crianza me está desbordando\n\nSi lo tuyo no está aquí, escríbeme y lo conversamos.',
   },
@@ -47,29 +69,12 @@ const faq = [
     link: { href: '/terapia-de-pareja-las-condes', label: 'Más sobre terapia de pareja' },
   },
   {
-    q: '¿Cuáles son los valores de las sesiones?',
-    a: priceAnswer,
-  },
-  {
     q: '¿Cómo puedo pagar?',
     a: 'Acepto Webpay, MACH y tarjetas de crédito y débito a través de Flow (plataforma segura). El pago se realiza al momento de confirmar la reserva.',
   },
   {
     q: '¿Qué pasa si necesito reprogramar?',
     a: 'Puedes reagendar tu sesión sin costo avisando con al menos 24 horas de anticipación. Las sesiones no se cancelan: se reagendan. Si avisas con menos de 24 horas, la sesión se considera realizada. Si soy yo quien debe cancelar, reagendamos tu sesión sin costo.',
-  },
-  {
-    q: '¿Atiendes con Fonasa o Isapre?',
-    a: 'La atención es particular. No tengo convenio con Fonasa, por lo que no es posible usar bono Fonasa. Por cada sesión te entrego boleta de honorarios para que pidas reembolso en tu Isapre o en tu seguro complementario de salud, según tu plan.',
-  },
-  {
-    q: '¿Mi Isapre me reembolsa las sesiones?',
-    a: 'Puede que la terapia esté más a tu alcance de lo que crees. Por cada sesión te entrego boleta de honorarios para que pidas reembolso en tu Isapre. La Ley 21.331 de Salud Mental prohíbe que las Isapres discriminen la salud mental en sus coberturas, así que tu plan no debería cubrir una sesión de psicoterapia peor que una atención de salud física.\n\nCuánto te devuelven depende de tu plan: antes de empezar, revisa en tu Isapre la cobertura de "consulta psicológica". En terapia de pareja, consulta en tu Isapre cómo la cubre.\n\nSi te rechazan el reembolso o te pagan menos de lo que corresponde, reclama por escrito en tu Isapre. Si no responde en 15 días hábiles o no estás de acuerdo con su respuesta, puedes reclamar en la Superintendencia de Salud.',
-    link: { href: 'https://www.superdesalud.gob.cl/tramites/reclamo-contra-fonasa-o-isapres/', label: 'Reclamar en la Superintendencia de Salud' },
-  },
-  {
-    q: '¿Online o presencial: cuál me conviene?',
-    a: 'Las dos duran lo mismo y tienen el mismo nivel de cuidado. Si te cuesta encontrar tiempo para trasladarte, lo online suele ser más fácil de sostener. Si prefieres salir de tu casa y tener un lugar distinto para la terapia, lo presencial en Las Condes puede acomodarte mejor. Si tienes dudas, lo conversamos.',
   },
   {
     q: '¿La sesión online es igual de efectiva?',
@@ -106,10 +111,6 @@ const faq = [
   {
     q: '¿Atiendes urgencias?',
     a: 'No. Este espacio no atiende urgencias. Si estás en crisis o piensas en hacerte daño, llama al *4141 (gratis, 24/7), a Salud Responde 600 360 7777 o al SAMU 131, o acude al servicio de urgencia más cercano.',
-  },
-  {
-    q: '¿Cómo es la primera sesión?',
-    a: 'La primera sesión es de evaluación y conocimiento mutuo. Me cuentas lo que te trae, cuáles son tus objetivos y así definimos juntos cómo continuar. No hay presión ni compromisos.',
   },
 ];
 // Datos estructurados para Google (12 oct 2026): las mismas preguntas como FAQPage.
