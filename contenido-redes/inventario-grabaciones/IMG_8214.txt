@@ -1,0 +1,5 @@
+Archivo: ~/Desktop/Videos Claude/Nuevos videos/IMG_8214.mov
+Duración: 8.7 s
+Transcripción automática (faster-whisper small, español). Revisar antes de usar.
+
+(sin habla detectada)

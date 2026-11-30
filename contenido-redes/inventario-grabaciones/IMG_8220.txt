@@ -1,0 +1,7 @@
+Archivo: ~/Desktop/Videos Claude/Nuevos videos/IMG_8220.MOV
+Duración: 31.1 s
+Transcripción automática (faster-whisper small, español). Revisar antes de usar.
+
+[00:06.8 - 00:08.2] ¿Te apuesto que está así nada?
+[00:09.0 - 00:12.8] No, está con la cuestión para...
+[00:12.8 - 00:13.1] ¿Estás así?

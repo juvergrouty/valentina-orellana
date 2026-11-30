@@ -1,0 +1,17 @@
+Archivo: ~/Desktop/Videos Claude/Nuevos videos/IMG_8209.mov
+Duración: 84.5 s
+Transcripción automática (faster-whisper small, español). Revisar antes de usar.
+
+[00:00.6 - 00:01.1] ¿Dale?
+[00:04.3 - 00:06.5] Mucha gente me pregunta ¿Qué pasa en la primera sesión?
+[00:07.0 - 00:07.5] Te cuento.
+[00:14.0 - 00:17.1] No es un interrogatorio y tampoco tienes que llegar con todo ordenado.
+[00:26.9 - 00:31.8] Conversamos sobre lo que te está pasando, a ti, a tu pareja o en cómo te relacionas.
+[00:40.3 - 00:41.7] Y empezamos a ver el patrón.
+[00:46.8 - 00:48.1] Y empezamos a ver el patrón.
+[00:48.6 - 00:52.4] Que se repite, que lo sostiene y como lo podemos desarticular.
+[00:58.9 - 01:01.5] Y finalmente sales con un plan claro de terapia.
+[01:08.5 - 01:10.6] Puede ser presencial o online.
+[01:15.2 - 01:16.0] ¿Está bien el pelo?
+[01:18.6 - 01:20.7] Puede ser presencial en las contas o online.
+[01:21.3 - 01:22.4] Escribanme si tienes dudas.

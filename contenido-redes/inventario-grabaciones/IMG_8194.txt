@@ -1,0 +1,7 @@
+Archivo: ~/Desktop/Videos Claude/IMG_8194.MOV
+Duración: 78.3 s
+Transcripción automática (faster-whisper small, español). Revisar antes de usar.
+
+[00:00.6 - 00:01.1] ¿Ya?
+[00:01.7 - 00:01.8] Sí
+[00:02.3 - 00:03.0] ¿Es grano?

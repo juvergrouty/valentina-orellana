@@ -1,0 +1,8 @@
+Archivo: ~/Desktop/Videos Claude/Nuevos videos/IMG_8203.MOV
+Duración: 53.4 s
+Transcripción automática (faster-whisper small, español). Revisar antes de usar.
+
+[00:00.1 - 00:14.0] cumplían, resolvían, aguantaban, pero cuando llega la separación cumplían,
+[00:14.2 - 00:21.1] resolvían, aguantaban, y un día llega la separación, el diagnóstico, el despido y
+[00:30.7 - 00:44.8] ahí aparece la pregunta ¿cómo no me di cuenta antes? y no es que no te deras
+[00:44.8 - 00:49.2] cuenta, a muchos hombres le enseñaron a sentir y no a mirarse por dentro.

@@ -1,0 +1,5 @@
+Archivo: ~/Desktop/Videos Claude/Nuevos videos/IMG_8200.MOV
+Duración: 3.1 s
+Transcripción automática (faster-whisper small, español). Revisar antes de usar.
+
+(sin habla detectada)

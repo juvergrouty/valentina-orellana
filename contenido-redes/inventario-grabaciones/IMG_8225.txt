@@ -1,0 +1,5 @@
+Archivo: ~/Desktop/Videos Claude/Nuevos videos/IMG_8225.MOV
+Duración: 18.7 s
+Transcripción automática (faster-whisper small, español). Revisar antes de usar.
+
+[00:05.2 - 00:07.1] ¡Suscríbete!

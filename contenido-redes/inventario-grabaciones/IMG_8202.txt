@@ -1,0 +1,5 @@
+Archivo: ~/Desktop/Videos Claude/Nuevos videos/IMG_8202.MOV
+Duración: 5.9 s
+Transcripción automática (faster-whisper small, español). Revisar antes de usar.
+
+[00:00.7 - 00:04.6] Después de un quiebre, muchos hombres se dan cuenta de que venían viviendo en automático.
