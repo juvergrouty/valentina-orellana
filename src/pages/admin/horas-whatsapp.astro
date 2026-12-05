@@ -1,0 +1,200 @@
+---
+export const prerender = false;
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import { supabase } from '../../lib/supabase';
+import { todayCL } from '../../lib/dateUtils';
+
+// Horas para WhatsApp (5 dic 2026, pedido de Vale): elige individual o pareja, marca hasta 3
+// horas libres reales y copia el bloque con un link por hora para pegarlo en WhatsApp.
+// Las horas salen del mismo cálculo de la agenda (/api/availability/mes, src/lib/disponibilidad.ts),
+// pedidas por servicio y modalidad (sin servicio la API mezcla todo). Links: src/lib/linkHora.ts.
+
+const DIAS = 14;
+const hoy = todayCL();
+const fechas = Array.from({ length: DIAS }, (_, i) => new Date(Date.parse(hoy + 'T12:00:00Z') + i * 86400000).toISOString().slice(0, 10));
+const { data: servicios } = await supabase
+  .from('services_catalog')
+  .select('id, type, modality, duration_min, duration_min_online, duration_min_presencial')
+  .eq('visible', true)
+  .in('type', ['individual', 'pareja'])
+  .order('sort_order')
+  .order('created_at');
+
+// Una consulta por tipo y modalidad: el servicio exacto de esa modalidad o, si no hay, uno con ambas.
+type Consulta = { tipo: string; modalidad: string; serviceId: string; duracion: number | null };
+const consultas: Consulta[] = [];
+for (const tipo of ['individual', 'pareja']) {
+  for (const modalidad of ['presencial', 'online']) {
+    const lista = (servicios ?? []).filter((s) => s.type === tipo);
+    const s = lista.find((x) => x.modality === modalidad) ?? lista.find((x) => x.modality === 'ambos');
+    if (!s) continue;
+    const dur = modalidad === 'online' ? s.duration_min_online : s.duration_min_presencial;
+    consultas.push({ tipo, modalidad, serviceId: s.id, duracion: s.modality === 'ambos' ? (dur ?? s.duration_min ?? null) : null });
+  }
+}
+---
+<AdminLayout title="Horas para WhatsApp" current="/admin/mas">
+  <div class="hw" id="hw" data-consultas={JSON.stringify(consultas)} data-fechas={fechas.join(',')}>
+    <header>
+      <h1>Horas para WhatsApp</h1>
+      <p>Marca hasta 3 horas libres y copia el mensaje. Cada hora va con su link para reservar y pagar esa hora exacta.</p>
+    </header>
+
+    <div class="hw-seg" role="tablist" aria-label="Servicio">
+      <button type="button" role="tab" class="hw-tab activo" data-tipo="individual" aria-selected="true">Individual</button>
+      <button type="button" role="tab" class="hw-tab" data-tipo="pareja" aria-selected="false">Pareja</button>
+    </div>
+
+    <p class="hw-estado" id="hw-estado" role="status">Cargando tus horas libres…</p>
+    <div id="hw-dias" class="hw-dias"></div>
+
+    <section class="hw-pie" aria-live="polite">
+      <p class="hw-cuenta" id="hw-cuenta">Marca hasta 3 horas.</p>
+      <details class="hw-ver" id="hw-ver" hidden><summary>Ver el mensaje</summary><pre class="hw-vista" id="hw-vista"></pre></details>
+      <button type="button" class="hw-copiar" id="hw-copiar" disabled>Copiar mensaje</button>
+      <p class="hw-nota">Pégalo después de /primera o /primerapareja. Si sale la vista previa del link, quítala con la X.</p>
+    </section>
+  </div>
+</AdminLayout>
+
+<script>
+  import { bloqueHoras, etiquetaHora, type HoraLink } from '../../lib/linkHora';
+
+  const raiz = document.getElementById('hw')!;
+  const consultas: { tipo: string; modalidad: string; serviceId: string; duracion: number | null }[] = JSON.parse(raiz.dataset.consultas || '[]');
+  const fechas = (raiz.dataset.fechas || '').split(',');
+  const estado = document.getElementById('hw-estado')!;
+  const diasEl = document.getElementById('hw-dias')!;
+  const cuenta = document.getElementById('hw-cuenta')!;
+  const vista = document.getElementById('hw-vista')!;
+  const ver = document.getElementById('hw-ver')!;
+  const copiar = document.getElementById('hw-copiar') as HTMLButtonElement;
+  const MAX = 3;
+
+  let tipo: 'individual' | 'pareja' = 'individual';
+  let elegidas: HoraLink[] = [];
+  const cache: Record<string, Record<string, string[]>> = {};
+  const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const tituloDia = (f: string) => { const [y, m, d] = f.split('-').map(Number); return `${DIAS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} de ${MESES[m - 1]}`; };
+  const clave = (h: HoraLink) => `${h.fecha} ${h.hora} ${h.modalidad}`;
+
+  async function horasDe(c: (typeof consultas)[number]) {
+    const k = `${c.tipo}|${c.modalidad}`;
+    if (cache[k]) return cache[k];
+    const dur = c.duracion ? `&duration=${c.duracion}` : '';
+    const res = await fetch(`/api/availability/mes?fechas=${fechas.join(',')}&service_id=${encodeURIComponent(c.serviceId)}&modality=${c.modalidad}${dur}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('sin respuesta');
+    cache[k] = (await res.json()).dias ?? {};
+    return cache[k];
+  }
+
+  async function pintar() {
+    estado.hidden = false;
+    estado.textContent = 'Cargando tus horas libres…';
+    diasEl.innerHTML = '';
+    const mias = consultas.filter((c) => c.tipo === tipo);
+    let porDia: Record<string, HoraLink[]> = {};
+    try {
+      const res = await Promise.all(mias.map(async (c) => ({ c, dias: await horasDe(c) })));
+      for (const { c, dias } of res) for (const [f, horas] of Object.entries(dias)) for (const h of horas) {
+        (porDia[f] ??= []).push({ tipo, modalidad: c.modalidad as HoraLink['modalidad'], fecha: f, hora: h });
+      }
+    } catch {
+      estado.textContent = 'No se pudieron leer las horas. Recarga la página.';
+      return;
+    }
+    const dias = Object.keys(porDia).filter((f) => porDia[f].length).sort();
+    if (!dias.length) { estado.textContent = 'No hay horas libres en los próximos 14 días.'; return; }
+    estado.hidden = true;
+    for (const f of dias) {
+      const bloque = document.createElement('div');
+      bloque.className = 'hw-dia';
+      bloque.innerHTML = `<h2>${tituloDia(f)}</h2>`;
+      const fila = document.createElement('div');
+      fila.className = 'hw-chips';
+      for (const h of porDia[f].sort((a, b) => a.hora.localeCompare(b.hora))) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'hw-chip' + (elegidas.some((e) => clave(e) === clave(h)) ? ' sel' : '');
+        b.setAttribute('aria-pressed', b.classList.contains('sel') ? 'true' : 'false');
+        b.innerHTML = `<b>${Number(h.hora.slice(0, 2))}:${h.hora.slice(3)}</b><small>${h.modalidad === 'online' ? 'Online' : 'Presencial'}</small>`;
+        b.addEventListener('click', () => alternar(h, b));
+        fila.appendChild(b);
+      }
+      bloque.appendChild(fila);
+      diasEl.appendChild(bloque);
+    }
+  }
+
+  function alternar(h: HoraLink, b: HTMLButtonElement) {
+    const i = elegidas.findIndex((e) => clave(e) === clave(h));
+    if (i >= 0) elegidas.splice(i, 1);
+    else if (elegidas.length >= MAX) { cuenta.textContent = `Ya marcaste ${MAX}. Quita una para cambiarla.`; return; }
+    else elegidas.push(h);
+    b.classList.toggle('sel', i < 0);
+    b.setAttribute('aria-pressed', i < 0 ? 'true' : 'false');
+    actualizar();
+  }
+
+  function texto() {
+    return bloqueHoras([...elegidas].sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)));
+  }
+
+  function actualizar() {
+    const n = elegidas.length;
+    cuenta.textContent = n ? `${n} de ${MAX}: ${[...elegidas].sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).map((e) => etiquetaHora(e.fecha, e.hora).replace(/^\S+ /, '')).join(' · ')}` : `Marca hasta ${MAX} horas.`;
+    ver.hidden = !n;
+    vista.textContent = n ? texto() : '';
+    copiar.disabled = !n;
+    copiar.textContent = 'Copiar mensaje';
+  }
+
+  copiar.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(texto()); }
+    catch {
+      const t = document.createElement('textarea'); t.value = texto(); document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    copiar.textContent = '✓ Copiado. Pégalo en WhatsApp';
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.hw-tab').forEach((t) => t.addEventListener('click', () => {
+    if (t.dataset.tipo === tipo) return;
+    tipo = t.dataset.tipo as typeof tipo;
+    elegidas = [];
+    document.querySelectorAll('.hw-tab').forEach((x) => { x.classList.toggle('activo', x === t); x.setAttribute('aria-selected', x === t ? 'true' : 'false'); });
+    actualizar();
+    pintar();
+  }));
+
+  pintar();
+</script>
+
+<style>
+  .hw { --verde:#576352; --verde-osc:#3F4A3B; --verde-claro:#E6EBE3; --tinta:#2E332A; --gris:#5F5E57; --linea:#CFC8BF; --sombra:0 1px 2px rgba(46,51,42,.06),0 4px 14px rgba(46,51,42,.06);
+    max-width: 880px; margin: 0 auto; padding: 16px 16px 0; font-size: 17px; line-height: 1.45; color: var(--tinta); display: flex; flex-direction: column; gap: 16px; }
+  .hw h1 { font: 700 28px/1.15 'Domine', Georgia, serif; }
+  .hw header p { color: var(--gris); font-size: 16px; margin-top: 4px; }
+  .hw-seg { display: flex; background: #E9E6E0; border-radius: 14px; padding: 4px; }
+  .hw-tab { flex: 1; min-height: 46px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 16px; color: var(--gris); cursor: pointer; }
+  .hw-tab.activo { background: #fff; color: var(--tinta); font-weight: 700; box-shadow: var(--sombra); }
+  .hw-estado { color: var(--gris); font-size: 16px; }
+  .hw-dias { display: flex; flex-direction: column; gap: 14px; }
+  .hw-dia h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--gris); font-weight: 700; margin-bottom: 8px; }
+  .hw-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hw-chip { min-width: 84px; min-height: 52px; border: 1px solid var(--linea); background: #fff; border-radius: 12px; padding: 6px 12px; font: inherit; text-align: left; cursor: pointer; display: grid; line-height: 1.2; }
+  .hw-chip b { font-size: 17px; }
+  .hw-chip small { font-size: 12.5px; color: var(--gris); }
+  .hw-chip.sel { background: var(--verde); border-color: var(--verde); color: #fff; }
+  .hw-chip.sel small { color: #DCE4D8; }
+  /* Barra para copiar: pegada abajo mientras se eligen horas. En el celular queda encima de la
+     barra de menú fija del panel (AdminLayout, 76 px). */
+  .hw-pie { position: sticky; bottom: 0; margin: 0 -16px; background: #fff; border-top: 1px solid var(--linea); box-shadow: 0 -6px 18px rgba(46,51,42,.08); padding: 12px 16px; display: grid; gap: 8px; z-index: 30; }
+  @media (max-width: 768px) { .hw-pie { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+  .hw-cuenta { font-size: 14.5px; font-weight: 600; }
+  .hw-ver summary { font-size: 14px; color: var(--verde-osc); font-weight: 600; cursor: pointer; }
+  .hw-vista { margin-top: 6px; white-space: pre-wrap; font: 13.5px/1.45 system-ui, sans-serif; background: #F6F4F0; border-radius: 10px; padding: 10px 12px; max-height: 32vh; overflow: auto; }
+  .hw-copiar { min-height: 52px; border: 0; border-radius: 14px; background: #1F9D55; color: #fff; font: inherit; font-weight: 800; font-size: 17px; cursor: pointer; }
+  .hw-copiar:disabled { background: #C9D3C5; cursor: default; }
+  .hw-nota { font-size: 13px; color: var(--gris); }
+</style>

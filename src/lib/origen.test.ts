@@ -31,6 +31,7 @@ test('UTM en el link', () => {
 test('inteligencia artificial antes que Google y Bing (29 nov 2026)', () => {
   assert.equal(calcularCanal(null, { referrer_host: 'gemini.google.com' }), 'Inteligencia artificial (ChatGPT u otra)');
   assert.equal(calcularCanal(null, { referrer_host: 'copilot.microsoft.com' }), 'Inteligencia artificial (ChatGPT u otra)');
+  assert.equal(calcularCanal(null, { utm_source: 'whatsapp', utm_medium: 'respuesta' }), 'WhatsApp');
   assert.equal(calcularCanal(null, { referrer_host: 'chatgpt.com' }), 'Inteligencia artificial (ChatGPT u otra)');
   assert.equal(calcularCanal(null, { referrer_host: 'google.com' }), 'Google orgánico');
   assert.equal(calcularCanal(null, { referrer_host: 'www.bing.com' }), 'Buscador (otro)');
