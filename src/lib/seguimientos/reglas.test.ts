@@ -197,7 +197,7 @@ test('textos aprobados, con mayúscula inicial', () => {
     'Hola Ana, ¿cómo estás? La sesión del martes 17 de noviembre me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: https://x.cl/pagar/1');
   assert.equal(correoTextoPlano('1A', { nombre: 'Ana' }),
     'Hola Ana:\nTe escribo para saber si todavía quieres empezar terapia. Cuéntame qué días y horarios te acomodan y coordinamos tu primera sesión.\nUn abrazo,\nValentina Orellana, Psicóloga');
-  assert.equal(correoTextoPlano('1B', { nombre: 'Ana' }), 'Hola Ana:\nSi todavía quieres empezar, me escribes con los días que te sirven y lo vemos.\nUn abrazo,\nValentina Orellana, Psicóloga');
+  assert.equal(correoTextoPlano('1B', { nombre: 'Ana' }), 'Hola Ana:\nSi todavía quieres empezar, me escribes con los días que te sirven y lo vemos.\nSi prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.\nUn abrazo,\nValentina Orellana, Psicóloga');
   for (const paso of ['1A', '1B', '2A', '3A', '4A'] as const) {
     assert.match(textoWhatsapp(paso, { nombre: '' }), /^Hola, /);
   }

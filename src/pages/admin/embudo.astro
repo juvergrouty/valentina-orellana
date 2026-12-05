@@ -1,0 +1,60 @@
+---
+export const prerender = false;
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import EmbudoVista from '../../components/admin/EmbudoVista.astro';
+import { supabase } from '../../lib/supabase';
+import { todayCL } from '../../lib/dateUtils';
+import { seguimientosActivos } from '../../lib/seguimientos/motor';
+import { pacientesNuevos, consultasConEstado, porSemana, lunesDe, sumarDias, type ReservaEmbudo, type ConsultaEmbudo } from '../../lib/embudo';
+
+// Embudo (29 nov 2026, aprobado por Vale): cuántas consultas llegan, cuántas pagan su primera sesión
+// y cuántas siguen. Para la meta de 28 a 29 sesiones por semana. Reglas en src/lib/embudo.ts.
+// Privacidad (Ley 21.719): aquí solo hay nombres, canal y fechas. Nada de lo que la persona contó.
+
+const SEMANAS = 8;
+const hoy = todayCL();
+const lunes = lunesDe(hoy);
+const desde = sumarDias(lunes, -7 * (SEMANAS - 1));
+
+// Todas las reservas (para saber si alguien es nueva hay que mirar toda su historia).
+async function todasLasReservas(): Promise<{ filas: ReservaEmbudo[]; error: boolean }> {
+  const filas: ReservaEmbudo[] = [];
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const { data, error } = await supabase.from('bookings')
+      .select('id, patient_name, patient_email, patient_phone, session_date, status, paid_at, amount, created_by_admin, notes, origen')
+      .order('id').range(pagina * 1000, pagina * 1000 + 999);
+    if (error) return { filas, error: true };
+    filas.push(...((data ?? []) as ReservaEmbudo[]));
+    if ((data ?? []).length < 1000) break;
+  }
+  return { filas, error: false };
+}
+
+const [{ filas: reservas, error: errorReservas }, consultasRes, canalRes, activos] = await Promise.all([
+  todasLasReservas(),
+  supabase.from('seguimiento_personas').select('*').eq('tipo', 'consulta').gte('creado_at', `${desde}T00:00:00-04:00`).order('creado_at', { ascending: false }).limit(500),
+  supabase.from('seguimiento_personas').select('canal').limit(1),
+  seguimientosActivos().catch(() => false),
+]);
+const falta0027 = !!consultasRes.error;
+const falta0030 = !falta0027 && !!canalRes.error;
+const consultas = (consultasRes.data ?? []) as ConsultaEmbudo[];
+
+const nuevos = pacientesNuevos(reservas, desde, hoy, hoy, consultas);
+const semanas = porSemana(lunes, SEMANAS, consultas, nuevos);
+const vistaConsultas = consultasConEstado(consultas, reservas);
+
+// Resumen: las 4 semanas completas anteriores + la actual.
+const ult4 = semanas.slice(0, 4);
+const suma = (k: 'consultas' | 'primeras' | 'siguieron' | 'pendientesSiguio' | 'forma') => ult4.reduce((s, f) => s + f[k], 0);
+const r = { consultas: suma('consultas'), primeras: suma('primeras'), siguieron: suma('siguieron'), pendientes: suma('pendientesSiguio'), forma: suma('forma') };
+const conDecision = r.primeras - r.pendientes; // primeras sesiones con 21 días ya cumplidos o con segunda sesión
+
+const ok = Astro.url.searchParams.get('ok');
+const error = Astro.url.searchParams.get('error');
+---
+
+<AdminLayout title="Embudo" current="/admin/embudo">
+  <EmbudoVista {hoy} {lunes} semanasN={SEMANAS} {semanas} {nuevos} {vistaConsultas} {r} {conDecision}
+    {activos} {falta0027} {falta0030} {errorReservas} {ok} {error} />
+</AdminLayout>

@@ -1,0 +1,189 @@
+---
+// Vista del Embudo (29 nov 2026). Los datos los arma src/pages/admin/embudo.astro; aquí solo se muestran.
+import { sumarDias, diaChile, pct, CANALES_CONSULTA, DIAS_SIGUIO, SESIONES_FORMA, type PacienteNuevo, type FilaSemana, type ConsultaVista } from '../../lib/embudo';
+
+interface Props {
+  hoy: string; lunes: string; semanasN: number; semanas: FilaSemana[]; nuevos: PacienteNuevo[]; vistaConsultas: ConsultaVista[];
+  r: { consultas: number; primeras: number; siguieron: number; pendientes: number; forma: number }; conDecision: number;
+  activos: boolean; falta0027: boolean; falta0030: boolean; errorReservas: boolean; ok: string | null; error: string | null;
+}
+const { hoy, lunes, semanasN: SEMANAS, semanas, nuevos, vistaConsultas, r, conDecision, activos, falta0027, falta0030, errorReservas, ok, error } = Astro.props;
+
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
+const corta = (f: string | null) => { if (!f) return '—'; const [, m, d] = f.split('-').map(Number); return `${d} ${MESES[m - 1]}`; };
+const diasDesde = (f: string) => Math.round((Date.parse(`${hoy}T12:00:00Z`) - Date.parse(`${f}T12:00:00Z`)) / 86400e3);
+const semanaTxt = (l: string) => { if (l === lunes) return 'Esta semana'; const f = sumarDias(l, 6); return l.slice(5, 7) === f.slice(5, 7) ? `${Number(l.slice(8))} al ${corta(f)}` : `${corta(l)} al ${corta(f)}`; };
+// Consultas de las últimas 4 semanas que ya agendaron (misma cohorte: no mezcla semanas).
+const desde4 = sumarDias(lunes, -21);
+const agendaron4 = vistaConsultas.filter((c) => diaChile(c.creado_at) >= desde4 && c.agendo).length;
+const porcentaje = (v: number | null) => v === null ? '—' : `${v}%`;
+
+function estadoPaciente(p: PacienteNuevo): { txt: string; clase: string } {
+  if (p.proxima) return { txt: `Próxima sesión: ${corta(p.proxima)}`, clase: 'ok' };
+  if (p.siguio === null || (p.ultima && diasDesde(p.ultima) <= 10)) return { txt: 'Sin próxima hora todavía', clase: 'ambar' };
+  if (p.sesiones <= 1) return { txt: 'Una sola sesión', clase: 'rojo' };
+  return { txt: `Sin próxima hora (última hace ${diasDesde(p.ultima!)} días)`, clase: 'rojo' };
+}
+const COLOR_GRUPO: Record<string, string> = { 'Anuncio de Meta': 'meta', 'Anuncio de Google': 'google', 'Orgánico': 'organico', 'Sin confirmar': 'gris' };
+---
+
+  <div class="emb">
+    <header>
+      <h1>Embudo</h1>
+      <p>De la consulta a la paciente que sigue. Meta: 28 a 29 sesiones por semana.</p>
+    </header>
+
+    {ok && <p class="emb-exito" role="status">✓ {ok}</p>}
+    {error && <p class="emb-error" role="alert">{error}</p>}
+    {errorReservas && <p class="emb-error">No se pudieron leer todas las reservas. Los números pueden estar incompletos.</p>}
+    {falta0027 && <p class="emb-error">Falta la actualización de la base de datos 0027: no se pueden guardar consultas.</p>}
+    {falta0030 && <p class="emb-aviso">Falta la actualización 0030 de la base de datos: las consultas se guardan, pero sin el canal. Se aplica una vez en Supabase (archivo supabase/migrations/0030_consulta_canal.sql).</p>}
+
+    <!-- 1. Registrar una consulta -->
+    <details class="emb-nueva" open={vistaConsultas.length === 0 ? true : undefined}>
+      <summary><span class="emb-mas" aria-hidden="true">+</span> Registrar consulta nueva</summary>
+      <form method="POST" action="/api/admin/seguimientos" class="emb-form">
+        <input type="hidden" name="accion" value="consulta_nueva" />
+        <input type="hidden" name="redirect" value="/admin/embudo" />
+        <label>Nombre<input name="nombre" required maxlength="120" autocomplete="off" placeholder="Como aparece en WhatsApp" /></label>
+        <label>Teléfono<input name="telefono" type="tel" inputmode="tel" autocomplete="off" placeholder="+56 9 1234 5678" /></label>
+        <label>Correo <span class="emb-opc">(si no hay teléfono)</span><input name="email" type="email" autocomplete="off" /></label>
+        <label>¿Por dónde llegó?
+          <select name="canal" required>
+            <option value="" disabled selected>Elegir</option>
+            {CANALES_CONSULTA.map((c) => <option value={c}>{c}</option>)}
+          </select>
+        </label>
+        <label>Le respondiste el<input name="respondida" type="date" value={hoy} max={hoy} required /></label>
+        <button class="emb-btn">Guardar consulta</button>
+        <p class="emb-nota">Solo se guarda nombre, contacto, canal y fecha. Nunca lo que te contó.
+          {activos
+            ? ' Los seguimientos están encendidos: si no agenda, le llega un recordatorio 3 días después.'
+            : ' Los seguimientos están apagados: no le llega ningún mensaje automático.'}</p>
+      </form>
+    </details>
+
+    <!-- 2. Resumen -->
+    <section aria-labelledby="t-resumen">
+      <h2 id="t-resumen">Últimas 4 semanas</h2>
+      <ol class="emb-pasos">
+        <li><b>{r.consultas}</b><span>Consultas registradas</span></li>
+        <li><b>{r.primeras}</b><span>Primeras sesiones pagadas</span>{r.consultas > 0 && <small>{agendaron4} de {r.consultas} consultas ya agendaron ({porcentaje(pct(agendaron4, r.consultas))})</small>}</li>
+        <li><b>{r.siguieron}</b><span>Siguieron (otra sesión en {DIAS_SIGUIO} días)</span>{conDecision > 0 && <small>{porcentaje(pct(r.siguieron, conDecision))} de las que ya cumplieron {DIAS_SIGUIO} días</small>}</li>
+        <li><b>{r.forma}</b><span>Llegaron a {SESIONES_FORMA} sesiones</span></li>
+      </ol>
+      {r.consultas === 0 && <p class="emb-nota">Todavía no hay consultas registradas: sin ellas no se puede calcular cuántas consultas terminan en primera sesión. Registra cada WhatsApp nuevo arriba.</p>}
+    </section>
+
+    <!-- 3. Por semana -->
+    <section aria-labelledby="t-semanas">
+      <h2 id="t-semanas">Semana a semana</h2>
+      <div class="emb-tabla-wrap">
+        <table class="emb-tabla">
+          <thead><tr><th scope="col">Semana</th><th scope="col">Consultas</th><th scope="col">Primeras</th><th scope="col">Siguieron</th></tr></thead>
+          <tbody>
+            {semanas.map((s) => (
+              <tr>
+                <th scope="row">{semanaTxt(s.lunes)}</th>
+                <td>{s.consultas}</td>
+                <td>{s.primeras}</td>
+                <td>{s.siguieron}{s.pendientesSiguio > 0 && <small>+{s.pendientesSiguio} por ver</small>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 4. Pacientes nuevas -->
+    <section aria-labelledby="t-nuevas">
+      <h2 id="t-nuevas">Pacientes nuevas <span class="emb-cuenta">{nuevos.length}</span></h2>
+      <p class="emb-nota">Primera sesión pagada en las últimas {SEMANAS} semanas.</p>
+      {nuevos.length === 0 && <p class="emb-vacio">No hay pacientes nuevas en este período.</p>}
+      <ul class="emb-lista">
+        {nuevos.map((p) => { const e = estadoPaciente(p); return (
+          <li class="emb-item">
+            <div class="emb-item-top"><b>{p.nombre}</b><span class={`emb-chip ${e.clase}`}>{e.txt}</span></div>
+            <p>Primera sesión {corta(p.primeraFecha)} · {p.sesiones} {p.sesiones === 1 ? 'sesión' : 'sesiones'} · <span class={`emb-canal ${COLOR_GRUPO[p.grupo]}`}>{p.grupo === 'Sin confirmar' ? 'Canal sin registrar' : (p.canal || p.grupo)}</span></p>
+          </li>
+        ); })}
+      </ul>
+    </section>
+
+    <!-- 5. Consultas -->
+    <section aria-labelledby="t-consultas">
+      <h2 id="t-consultas">Consultas registradas <span class="emb-cuenta">{vistaConsultas.length}</span></h2>
+      {vistaConsultas.length === 0 && <p class="emb-vacio">Aún no hay consultas registradas en las últimas {SEMANAS} semanas.</p>}
+      <ul class="emb-lista">
+        {vistaConsultas.map((c) => (
+          <li class="emb-item">
+            <div class="emb-item-top"><b>{c.nombre || 'Sin nombre'}</b>
+              <span class={`emb-chip ${c.agendo ? 'ok' : c.no_escribir ? 'gris' : 'ambar'}`}>{c.agendo ? 'Agendó' : c.no_escribir ? 'No escribir' : `Sin agendar · ${diasDesde(diaChile(c.creado_at))} días`}</span></div>
+            <p>{c.canalVisible} · registrada el {corta(diaChile(c.creado_at))}</p>
+          </li>
+        ))}
+      </ul>
+      <a href="/admin/seguimientos" class="emb-link">Ver seguimientos y ex pacientes →</a>
+    </section>
+
+    <p class="emb-nota emb-pie">No cuenta las sesiones agendadas solo en Encuadrado (están solo en Google Calendar). Los pagos menores a $10.000 se toman como prueba y no cuentan.</p>
+  </div>
+
+<style>
+  .emb { --verde:#576352; --verde-osc:#3F4A3B; --verde-claro:#E6EBE3; --dorado:#F5A623; --tinta:#2E332A; --gris:#5F5E57; --linea:#CFC8BF; --suave:#F3F0EB; --rojo:#B03A27; --rojo-claro:#FBE7E3; --ambar:#8A5200; --ambar-claro:#FDF0D9; --sombra:0 1px 2px rgba(46,51,42,.06),0 4px 14px rgba(46,51,42,.06);
+    max-width: 880px; margin: 0 auto; padding: 16px; font-size: 17px; line-height: 1.45; color: var(--tinta); display: flex; flex-direction: column; gap: 22px; }
+  .emb h1 { font: 700 28px/1.15 'Domine', Georgia, serif; }
+  .emb header p { color: var(--gris); font-size: 16px; margin-top: 4px; }
+  .emb h2 { font: 700 21px 'Domine', Georgia, serif; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .emb-exito { background: var(--verde-claro); color: var(--verde-osc); border-radius: 12px; padding: 10px 14px; font-weight: 600; }
+  .emb-error { background: var(--rojo-claro); color: #7A2618; border-radius: 12px; padding: 10px 14px; font-weight: 600; }
+  .emb-aviso { background: var(--ambar-claro); color: var(--ambar); border-radius: 12px; padding: 10px 14px; font-weight: 600; font-size: 15px; }
+  .emb-nota { font-size: 14px; color: var(--gris); }
+  .emb-pie { border-top: 1px solid var(--linea); padding-top: 12px; }
+  .emb-vacio { color: var(--gris); font-size: 16px; }
+
+  .emb-nueva { background: var(--verde); color: #fff; border-radius: 20px; box-shadow: var(--sombra); }
+  .emb-nueva summary { list-style: none; min-height: 60px; display: flex; align-items: center; gap: 12px; padding: 0 18px; font-weight: 700; font-size: 18px; cursor: pointer; }
+  .emb-nueva summary::-webkit-details-marker { display: none; }
+  .emb-mas { width: 32px; height: 32px; border-radius: 50%; background: var(--dorado); color: var(--tinta); display: inline-flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 800; }
+  .emb-nueva[open] .emb-mas { transform: rotate(45deg); }
+  .emb-form { display: grid; gap: 12px; padding: 4px 18px 18px; }
+  .emb-form label { display: grid; gap: 4px; font-weight: 600; font-size: 15px; }
+  .emb-opc { font-weight: 400; opacity: .85; }
+  .emb-form input, .emb-form select { min-height: 48px; border-radius: 12px; border: 0; padding: 0 12px; font: inherit; font-size: 17px; color: var(--tinta); background: #fff; width: 100%; }
+  .emb-btn { min-height: 52px; border-radius: 14px; border: 0; background: var(--dorado); color: var(--tinta); font: inherit; font-weight: 800; font-size: 17px; cursor: pointer; }
+  .emb-form .emb-nota { color: #fff; opacity: .9; }
+
+  .emb-pasos { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .emb-pasos li { background: #fff; border-radius: 16px; box-shadow: var(--sombra); padding: 14px; display: grid; gap: 2px; align-content: start; }
+  .emb-pasos b { font: 700 30px 'Domine', Georgia, serif; color: var(--verde-osc); }
+  .emb-pasos span { font-weight: 600; font-size: 15px; line-height: 1.3; }
+  .emb-pasos small { font-size: 14px; color: var(--gris); }
+  @media (min-width: 720px) { .emb-pasos { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+  .emb-tabla-wrap { overflow-x: auto; background: #fff; border-radius: 16px; box-shadow: var(--sombra); }
+  .emb-tabla { width: 100%; border-collapse: collapse; font-size: 16px; }
+  .emb-tabla th, .emb-tabla td { padding: 10px 8px; text-align: right; border-top: 1px solid var(--suave); white-space: nowrap; }
+  .emb-tabla thead th { border-top: 0; font-size: 14px; color: var(--gris); font-weight: 700; }
+  .emb-tabla th:first-child { text-align: left; font-weight: 600; }
+  .emb-tabla small { display: block; color: var(--gris); font-size: 13px; font-weight: 400; }
+  .emb-tabla th:first-child { white-space: normal; }
+  .emb-tabla thead th { font-size: 13px; }
+
+  .emb-cuenta { background: var(--suave); color: var(--gris); font: 700 15px Inter, sans-serif; border-radius: 99px; padding: 2px 10px; }
+  .emb-lista { list-style: none; display: grid; gap: 8px; }
+  .emb-item { background: #fff; border-radius: 16px; box-shadow: var(--sombra); padding: 12px 14px; }
+  .emb-item-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; }
+  .emb-item-top b { font-size: 17px; }
+  .emb-item p { font-size: 15px; color: var(--gris); margin-top: 4px; }
+  .emb-chip { font-size: 14px; font-weight: 700; border-radius: 99px; padding: 3px 10px; background: var(--suave); color: var(--gris); }
+  .emb-chip.ok { background: var(--verde-claro); color: var(--verde-osc); }
+  .emb-chip.ambar { background: var(--ambar-claro); color: var(--ambar); }
+  .emb-chip.rojo { background: var(--rojo-claro); color: var(--rojo); }
+  .emb-canal { font-weight: 600; }
+  .emb-canal.meta { color: #1D4ED8; }
+  .emb-canal.google { color: var(--ambar); }
+  .emb-canal.organico { color: var(--verde-osc); }
+  .emb-link { display: inline-flex; min-height: 44px; align-items: center; color: var(--verde-osc); font-weight: 700; margin-top: 6px; }
+</style>

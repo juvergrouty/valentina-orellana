@@ -5,6 +5,7 @@ import { logInfo } from '../../../lib/logger';
 import { createMessageTemplate, suscribirAppAWhatsapp, estadoPlantillas } from '../../../lib/whatsapp';
 import { PLANTILLAS, IDIOMA_PLANTILLAS } from '../../../lib/seguimientos/textos';
 import { normalizarCorreo, normalizarTelefono, mediodiaChile } from '../../../lib/seguimientos/reglas';
+import { CANALES_CONSULTA } from '../../../lib/embudo';
 
 export const prerender = false;
 
@@ -47,11 +48,17 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       const porTelefono = !porCorreo?.data && telefono ? await supabase.from('seguimiento_personas').select('id, no_escribir').eq('telefono', telefono).limit(1).maybeSingle() : null;
       if (porCorreo?.error || porTelefono?.error) return volver('No se pudo guardar. ¿Falta aplicar la migración 0027?', false);
       const ya = porCorreo?.data ?? porTelefono?.data ?? null;
-      const datos = { tipo: 'consulta', nombre, email, telefono, ultima_respuesta_vale_at: respondida, actualizado_at: ahora };
-      // Volver a marcarla NO quita un "No escribir" que ya tenía.
-      const { error } = ya
+      // Canal (Embudo, 29 nov 2026): solo de la lista fija. Si la migración 0030 aún no está, se guarda sin canal.
+      const canalIn = String(form.get('canal') ?? '');
+      const canal = (CANALES_CONSULTA as readonly string[]).includes(canalIn) ? canalIn : null;
+      const base = { tipo: 'consulta', nombre, email, telefono, ultima_respuesta_vale_at: respondida, actualizado_at: ahora };
+      const guardar = async (datos: Record<string, unknown>) => ya
+        // Volver a marcarla NO quita un "No escribir" que ya tenía.
         ? await supabase.from('seguimiento_personas').update(ya.no_escribir ? datos : { ...datos, estado: 'activa' }).eq('id', ya.id)
         : await supabase.from('seguimiento_personas').insert({ ...datos, origen: 'manual', no_escribir: false, estado: 'activa' });
+      let { error } = await guardar(canal ? { ...base, canal } : base);
+      // 42703 / PGRST204: la columna canal no existe todavía (falta la 0030).
+      if (error && canal && (error.code === '42703' || error.code === 'PGRST204' || /canal/.test(error.message ?? ''))) ({ error } = await guardar(base));
       if (error) return volver('No se pudo guardar la consulta nueva.', false);
       return volver(`Listo: ${nombre} quedó como consulta nueva.`);
     }

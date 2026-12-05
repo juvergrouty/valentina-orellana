@@ -52,9 +52,10 @@ export function calcularCanal(first: OrigenTouch | null, last: OrigenTouch | nul
   if (hay(/doctoralia/)) return 'Doctoralia';
   if (hay(/psychologytoday|psicologiahoy/)) return 'Psychology Today';
   if (hay(/linkedin/)) return 'LinkedIn';
+  // Inteligencia artificial antes que Google y Bing: gemini.google.com y copilot.microsoft.com son de ellos.
+  if (hay(/chatgpt|openai|perplexity|claude|gemini|copilot/)) return 'Inteligencia artificial (ChatGPT u otra)';
   if (/^(www\.)?google\.[a-z.]+$|googlequicksearchbox/.test(ref) || src === 'google') return 'Google orgánico';
   if (hay(/bing|duckduckgo|yahoo/)) return 'Buscador (otro)';
-  if (hay(/chatgpt|openai|perplexity|claude/)) return 'IA (ChatGPT u otra)';
   return t.referrer_host || t.utm_source || 'Directo / desconocido';
 }
 
@@ -94,6 +95,7 @@ export const CANALES_PANEL = [
   'WhatsApp',
   'Recomendación',
   'Doctoralia',
+  'Inteligencia artificial (ChatGPT u otra)',
   'Paciente que vuelve',
   'Otro',
 ] as const;
