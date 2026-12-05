@@ -248,7 +248,7 @@ const cargarGTM = !['/reagendar', '/recuperar'].includes(ruta)
     <!-- Botón flotante WhatsApp (en /agenda más arriba: no tapa el sello de reCAPTCHA).
 -->
     {/* /hora (sinMenu): ya trae su propio enlace a WhatsApp y el botón flotante tapaba texto a 375 px. */}
-    {enAgenda && <style is:inline>{`@media (max-width: 767px){ html.agenda-avanzada #whatsapp-flotante{ display:none } }`}</style>}
+    {enAgenda && <style is:inline set:html={'@media (max-width: 767px){ html.agenda-avanzada #whatsapp-flotante{ display:none } }'} />}
     {!sinMenu && (
     <a
       href="https://wa.me/56972735696?text=Hola%20Valentina%2C%20me%20gustar%C3%ADa%20saber%20m%C3%A1s%20sobre%20las%20sesiones."
