@@ -40,6 +40,12 @@ const lineaResenas = resenas?.total ? `★ ${(resenas.rating ?? 5).toFixed(1).re
 const waAgendaHref = 'https://wa.me/56972735696?text=' + encodeURIComponent('Hola Valentina, quiero agendar mi hora de terapia. ¿Me ayudas a coordinarla?');
 const grupoParam    = Astro.url.searchParams.get('grupo')    ?? null;
 const servicioParam = Astro.url.searchParams.get('servicio') ?? null;
+// Link directo a una hora (5 dic 2026, links por hora de WhatsApp, ver src/lib/linkHora.ts):
+// /agenda?servicio=UUID&modalidad=presencial|online&fecha=YYYY-MM-DD&hora=HH:MM abre en «Tus datos»
+// con esa hora ya elegida, si sigue libre. Si no, muestra las horas libres más cercanas.
+const fechaParam     = /^\d{4}-\d{2}-\d{2}$/.test(Astro.url.searchParams.get('fecha') ?? '') ? Astro.url.searchParams.get('fecha') : null;
+const horaParam      = /^\d{2}:\d{2}$/.test(Astro.url.searchParams.get('hora') ?? '') ? Astro.url.searchParams.get('hora') : null;
+const modalidadParam = ['presencial', 'online'].includes(Astro.url.searchParams.get('modalidad') ?? '') ? Astro.url.searchParams.get('modalidad') : null;
 
 
 // Precio y duración que se muestran en las tarjetas Individual / Pareja.
@@ -205,6 +211,12 @@ const resumenPareja     = resumenGrupo('pareja');
         <p class="label text-stone mb-4">Paso 2</p>
         <div class="divider mb-6"></div>
         <h2 class="step-title font-heading font-light text-3xl text-ink mb-4 focus:outline-none" tabindex="-1">Elige fecha y hora</h2>
+        <!-- Link directo a una hora que ya se tomó (5 dic 2026): las más cercanas, a un toque. -->
+        <div id="hora-directa-tomada" role="status" class="hidden bg-[#FFF7E8] border border-[#E8C98A] px-5 py-4 mb-6 max-w-2xl">
+          <p id="hora-directa-tomada-titulo" class="font-body text-sm text-ink font-semibold mb-1">Esa hora se acaba de reservar.</p>
+          <p id="hora-directa-tomada-txt" class="font-body text-sm text-ink leading-relaxed"></p>
+          <div id="hora-directa-alternativas" class="flex flex-col gap-2 mt-3"></div>
+        </div>
         <!-- Confianza + WhatsApp en el punto de decisión (14 oct 2026, panel de expertos). -->
         <div class="wa-agenda flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-8">
           <p class="font-body text-xs text-stone leading-relaxed">
@@ -308,6 +320,7 @@ const resumenPareja     = resumenGrupo('pareja');
 
         <!-- Resumen de la reserva -->
         <div id="booking-summary" class="bg-warm border border-dust px-7 py-5 mb-8 font-body text-sm"></div>
+        <p id="nota-hora-directa" class="hidden font-body text-sm text-stone -mt-5 mb-8">La hora queda reservada a tu nombre cuando completas el pago. <button type="button" id="otra-hora-directa" class="text-forest underline underline-offset-2 hover:text-ink">Elegir otra hora</button></p>
 
         <form id="patient-form" class="bg-white border border-dust p-8 md:p-10 flex flex-col gap-7" novalidate>
           <!-- Aviso de urgencias (Valentina, 12 oct 2026): discreto pero visible
@@ -605,7 +618,7 @@ const resumenPareja     = resumenGrupo('pareja');
   </Fragment>
 )}
 
-<script define:vars={{ catalogServicesRaw: JSON.stringify(catalogServices ?? []), preselectedGroup: grupoParam, preselectedServicioId: servicioParam }}>
+<script define:vars={{ catalogServicesRaw: JSON.stringify(catalogServices ?? []), preselectedGroup: grupoParam, preselectedServicioId: servicioParam, horaDirecta: (servicioParam && fechaParam && horaParam) ? { fecha: fechaParam, hora: horaParam, modalidad: modalidadParam } : null }}>
   // ─── Estado ───────────────────────────────────────────────────────────────
   const state = {
     step:            1,
@@ -937,10 +950,14 @@ const resumenPareja     = resumenGrupo('pareja');
         $('group-selection').classList.add('hidden');
         $('nota-reembolso')?.classList.add('hidden');
         $('modality-for-service').classList.remove('hidden');
+        // Link directo con modalidad: se elige sola (5 dic 2026).
+        if (horaDirecta?.modalidad === 'online') selectService(svc.id, 'online', priceOnline, durOnline, svc.name);
+        else if (horaDirecta?.modalidad === 'presencial') selectService(svc.id, 'presencial', pricePres, durPres, svc.name);
       } else {
         // Modalidad única → saltar directo al paso 2
         selectService(svc.id, svc.modality, svc.price, svc.duration_min ?? 50, svc.name);
       }
+      if (horaDirecta && state.serviceId === svc.id) abrirHoraDirecta(horaDirecta.fecha, horaDirecta.hora);
     }
     } else if (preselectedGroup === 'individual' || preselectedGroup === 'pareja') {
       activateGroup(preselectedGroup);
@@ -1249,6 +1266,80 @@ const resumenPareja     = resumenGrupo('pareja');
     $('slots-date-label')?.focus({ preventScroll: true }); // el chip desaparece: el foco va al día
   }
 
+  // ─── Link directo a una hora (5 dic 2026, links por hora de WhatsApp) ─────
+  // Si la hora sigue libre: se elige y se pasa a «Tus datos». Si no: aviso + las 3
+  // horas libres más cercanas del mismo servicio y modalidad, a un toque.
+  // La reserva final la vuelve a validar el servidor (api/bookings.ts, índice único).
+  let vinoPorLinkDirecto = false;
+  async function abrirHoraDirecta(iso, hora) {
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    const [y, m] = iso.split('-').map(Number);
+    if (iso >= hoy) {
+      state.calendarYear = y; state.calendarMonth = m - 1;
+      renderCalendar();
+      await selectDate(iso);
+    }
+    const libres = iso >= hoy ? JSON.parse(state.ultimoPintado || '[]') : [];
+    if (state.selectedDate === iso && libres.includes(hora)) {
+      vinoPorLinkDirecto = true;
+      selectTime(hora);
+      return;
+    }
+    await mostrarAlternativasHoraDirecta(iso, hora);
+  }
+
+  async function mostrarAlternativasHoraDirecta(iso, hora) {
+    const caja = $('hora-directa-tomada');
+    if (!caja) return;
+    const lugar = state.modalityChoice === 'online' ? 'online' : 'presencial en Las Condes';
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+    const ahoraCL = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' });
+    const yaPaso = iso < hoy || (iso === hoy && hora <= ahoraCL);
+    $('hora-directa-tomada-titulo').textContent = yaPaso ? 'Esa hora ya pasó.' : 'Esa hora se acaba de reservar.';
+    $('hora-directa-tomada-txt').textContent = `${yaPaso ? 'La hora del' : 'El'} ${fechaLargaEs(iso)} a las ${hora} ya no está disponible. Estas son las más cercanas, ${lugar}:`;
+    const semanaAntes = isoMas(iso, -7);
+    const desde = semanaAntes > hoy ? semanaAntes : hoy;
+    const fechas = Array.from({ length: 28 }, (_, i) => isoMas(desde, i));
+    let dias = {};
+    try {
+      const dur = state.sessionDuration ? `&duration=${state.sessionDuration}` : '';
+      const mod = state.modalityChoice ? `&modality=${encodeURIComponent(state.modalityChoice)}` : '';
+      const res = await fetch(`/api/availability/mes?fechas=${fechas.join(',')}&service_id=${encodeURIComponent(state.serviceId)}${dur}${mod}`, { cache: 'no-store' });
+      if (res.ok) dias = (await res.json()).dias ?? {};
+    } catch { /* sin alternativas: queda el calendario */ }
+    // Las 3 más cercanas en el tiempo a la hora pedida (antes o después), sin horas que ya pasaron.
+    const minutos = (f, h) => Date.parse(`${f}T${h}:00Z`) / 60000;
+    const pedida = minutos(iso, hora);
+    const opciones = [];
+    for (const f of Object.keys(dias)) for (const h of dias[f]) {
+      if (f === hoy && h <= ahoraCL) continue;
+      opciones.push([f, h]);
+    }
+    opciones.sort((a, b) => Math.abs(minutos(a[0], a[1]) - pedida) - Math.abs(minutos(b[0], b[1]) - pedida));
+    opciones.splice(3);
+    opciones.sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]));
+    const cont = $('hora-directa-alternativas');
+    cont.innerHTML = '';
+    for (const [f, h] of opciones.slice(0, 3)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.cta = 'agenda_hora_directa_alternativa';
+      btn.className = 'flex items-center justify-between gap-3 text-left bg-white border border-dust hover:border-forest px-4 py-3 min-h-[44px] transition-colors';
+      const dia = fechaLargaEs(f).replace(/^(\S+)/, (d) => d.charAt(0).toUpperCase() + d.slice(1));
+      btn.innerHTML = `<span class="font-body text-sm text-ink"><span class="font-semibold">${dia}, ${h}</span><span class="block text-xs text-stone">${state.modalityChoice === 'online' ? 'Online' : 'Presencial'} · ${formatCLP(state.sessionPrice)}</span></span><span class="label text-forest whitespace-nowrap">Elegir →</span>`;
+      btn.addEventListener('click', async () => {
+        caja.classList.add('hidden');
+        await abrirHoraDirecta(f, h);
+      });
+      cont.appendChild(btn);
+    }
+    if (!opciones.length) $('hora-directa-tomada-txt').textContent = `La hora del ${fechaLargaEs(iso)} a las ${hora} ya no está disponible. Elige otro día en el calendario o escríbeme y lo vemos.`;
+    caja.classList.remove('hidden');
+    anunciar(`${yaPaso ? 'Esa hora ya pasó' : 'Esa hora se acaba de reservar'}. Te muestro las más cercanas.`);
+  }
+
+  $('otra-hora-directa')?.addEventListener('click', () => goToStep(2));
+
   function renderSlots(slots, silencioso = false) {
     state.ultimoPintado = JSON.stringify(slots);
     const grid = $('slots-grid');
@@ -1369,6 +1460,7 @@ const resumenPareja     = resumenGrupo('pareja');
   }
 
   function buildBookingSummary() {
+    $('nota-hora-directa')?.classList.toggle('hidden', !vinoPorLinkDirecto);
     $('booking-summary').innerHTML = `
       <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
         <span class="text-stone">Sesión:</span>     <span class="font-medium">${state.sessionTitle}</span>
