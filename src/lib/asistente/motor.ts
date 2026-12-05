@@ -29,7 +29,7 @@ import { turnoClaude, llamadorReal, type LlamarClaude, type Herramientas, type E
 import { crearHoraConLink } from './horaConLink';
 import { conectarHoraLink } from './conectarHoraLink';
 import type { EventoAsistente } from './webhook';
-import { tipoDesde, elegirTresHoras, listaHoras, leerEleccion, textoSaludoHoras, textoLinkElegida, textoOtrasHoras, TEXTO_HORA_TOMADA, TEXTO_SIN_HORAS } from './horasLista';
+import { tipoDesde, elegirTresHoras, listaHoras, leerEleccion, preguntaDe, textoRespuesta, textoLinkElegida, textoOtrasHoras, TEXTO_HORA_TOMADA, TEXTO_SIN_HORAS } from './horasLista';
 import { bloqueHoras } from '../linkHora';
 import { randomUUID } from 'node:crypto';
 
@@ -532,7 +532,7 @@ async function turnoHoras(aj: Ajustes, conv: Conversacion, pendientes: Mensaje[]
   if (nueva) {
     const [opciones, e1] = await Promise.all([
       buscarCandidatas(tipo).then((c) => elegirTresHoras(c, tipo)),
-      enviar(conv, textoSaludoHoras(primerNombreSeguro(conv.nombre), tipo)),
+      enviar(conv, textoRespuesta(preguntaDe(textos), tipo)),
     ]);
     await marcarRespondidos(ids);
     if (e1 !== 'ok') { await fallo(e1); return; }
@@ -545,6 +545,16 @@ async function turnoHoras(aj: Ajustes, conv: Conversacion, pendientes: Mensaje[]
   }
 
   const el = leerEleccion(textos, conv.opciones);
+  // Tocó otra de las preguntas del saludo de Meta: se responde y se vuelven a mostrar las horas.
+  const otraPregunta = !el ? preguntaDe(textos) : null;
+  if (otraPregunta) {
+    const e1 = await enviar(conv, textoRespuesta(otraPregunta, tipo));
+    await marcarRespondidos(ids);
+    if (e1 !== 'ok') { await fallo(e1); return; }
+    const nuevas = elegirTresHoras(await buscarCandidatas(tipo), tipo);
+    if (nuevas.length) await fallo(await enviarListaHoras(conv, nuevas));
+    return;
+  }
   // Escribió otra cosa (pregunta, audio, otro día): lo sigue Vale desde su teléfono, sin respuesta automática.
   if (!el) { await marcarRespondidos(ids); await cambiarEstado(conv, 'vale', 'Escribió algo después de la lista: lo sigues tú'); return; }
   if (el.tipo === 'otras') {

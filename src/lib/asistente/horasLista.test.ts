@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { elegirTresHoras, listaHoras, leerEleccion, textoLinkElegida, textoSaludoHoras, tipoDesde, tituloFila, textoOtrasHoras, TITULO_OTRAS } from './horasLista';
+import { elegirTresHoras, listaHoras, leerEleccion, textoLinkElegida, textoRespuesta, preguntaDe, tipoDesde, tituloFila, textoOtrasHoras, TITULO_OTRAS, PREGUNTAS } from './horasLista';
 import type { Candidata } from './reglas';
 
 const c = (fecha: string, hora: string, modalidad: 'presencial' | 'online'): Candidata => ({ fecha, hora, modalidad });
@@ -63,12 +63,36 @@ test('el link de la hora elegida es el corto /r/ y cierra con pregunta', () => {
   assert.match(textoOtrasHoras('pareja'), /agenda\?grupo=pareja&utm_source=whatsapp/);
 });
 
-test('saludo con precio según tipo, no Fonasa e Isapre', () => {
-  const i = textoSaludoHoras('Ana', 'individual');
-  assert.match(i, /¡Hola, Ana!/);
-  assert.match(i, /\$65\.000/);
-  assert.doesNotMatch(i, /75\.000/);
-  assert.match(i, /no Fonasa/);
-  assert.match(i, /Isapre/);
-  assert.match(textoSaludoHoras('', 'pareja'), /^¡Hola! .*\n[\s\S]*pareja cuesta \$75\.000/);
+test('reconoce las 6 preguntas de un toque aunque cambien tildes o signos', () => {
+  for (const [k, v] of Object.entries(PREGUNTAS)) assert.equal(preguntaDe([v]), k);
+  assert.equal(preguntaDe(['como es la primera sesion y que horas tienes']), 'a1');
+  assert.equal(preguntaDe(['Hola']), null);
+  assert.equal(tipoDesde([PREGUNTAS.b2]), 'pareja');
+  assert.equal(tipoDesde([PREGUNTAS.a3], { headline: 'pareja' }), 'individual');
+});
+
+test('respuestas aprobadas por Vale: sin segundo saludo, Isapre sin tope, no Fonasa, terminan presentando las horas', () => {
+  assert.equal(textoRespuesta('a2', 'individual'), 'Atiendo online y presencial, al lado de la Clínica Las Condes. Estas son las horas que tengo:');
+  assert.match(textoRespuesta('a3', 'individual'), /^Sí, con tu boleta puedes reembolsar en tu Isapre sin tope\. No trabajo con Fonasa directamente/);
+  assert.match(textoRespuesta('b2', 'pareja'), /^Sí, es necesario que vengan ambos\./);
+  assert.match(textoRespuesta('b3', 'pareja'), /con su boleta pueden reembolsar/);
+  const a1 = textoRespuesta('a1', 'individual');
+  assert.doesNotMatch(a1, /Hola/);
+  assert.match(a1, /^Te cuento cómo funciona la primera sesión:\n\n• Dura 50 minutos/);
+  assert.match(a1, /Tengo estas 3 horas:$/);
+  assert.match(textoRespuesta('b1', 'pareja'), /^Les cuento[\s\S]*Me cuentan lo que les está pasando[\s\S]*Recuerden que con su boleta/);
+  assert.match(textoRespuesta(null, 'individual'), /^¡Hola! Qué bueno que me escribes\.\n\nTe cuento/);
+  assert.match(textoRespuesta(null, 'pareja'), /^¡Hola! Qué bueno que me escriben\./);
+  for (const k of [...Object.keys(PREGUNTAS), null] as (keyof typeof PREGUNTAS | null)[]) {
+    const t = textoRespuesta(k, k?.startsWith('b') ? 'pareja' : 'individual');
+    assert.match(t, /(horas que tengo|3 horas):$/, String(k));
+    assert.doesNotMatch(t, /evaluaci[oó]n|gratis/i);
+  }
+});
+
+test('pareja en plural en la lista y el link', () => {
+  const [op] = elegirTresHoras([c('2026-12-10', '20:30', 'online')], 'pareja');
+  assert.match(listaHoras([op]).body.text, /^Toquen «Ver horas» y elijan la que les acomode\. ¿Cuál les sirve\?$/);
+  assert.match(textoLinkElegida(op), /reservan y pagan su hora[\s\S]*¿Les queda alguna duda\?$/);
+  assert.match(listaHoras([op], { intro: 'Esa hora se acaba de tomar.' }).body.text, /^Esa hora se acaba de tomar\.\n\nToquen/);
 });
