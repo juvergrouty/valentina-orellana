@@ -365,9 +365,11 @@ export function modoValido(v: string | null | undefined): Modo {
 
 export const MODELOS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] as const;
 export type Modelo = typeof MODELOS[number];
-/** 'sin_ia': respuestas fijas (sin Claude), para encender primero si algo de la IA no está listo. */
-export type Motor = Modelo | 'sin_ia';
-export const motorValido = (v: string | null | undefined): Motor => v === 'sin_ia' ? 'sin_ia' : modeloValido(v);
+/** 'sin_ia': respuestas fijas (sin Claude), para encender primero si algo de la IA no está listo.
+ *  'horas' (5 dic 2026): solo el primer mensaje, con 3 horas reales en una lista; lo demás lo sigue Vale (horasLista.ts). */
+export type Motor = Modelo | 'sin_ia' | 'horas';
+// Sin elegir (o valor raro): «horas», lo que Vale aprobó el 5 dic 2026. Claude solo si se elige a propósito.
+export const motorValido = (v: string | null | undefined): Motor => v === 'sin_ia' || v === 'horas' ? v : (MODELOS as readonly string[]).includes(String(v)) ? v as Modelo : 'horas';
 export const modeloValido = (v: string | null | undefined): Modelo => (MODELOS as readonly string[]).includes(String(v)) ? v as Modelo : 'claude-opus-5-5';
 
 // ── Historial para Claude ────────────────────────────────────────────────────

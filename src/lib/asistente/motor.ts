@@ -12,7 +12,7 @@ import { supabase } from '../supabase';
 import { logError, logInfo, logWarn } from '../logger';
 import { secreto } from '../secretos';
 import { todayCL, nowCL } from '../dateUtils';
-import { sendWhatsappText } from '../whatsapp';
+import { sendWhatsappText, sendWhatsappInteractive } from '../whatsapp';
 import { sendAvisoAsistente, ADMIN_EMAIL_FALLBACK } from '../email';
 import { calcularDisponibilidad, horaDisponible } from '../disponibilidad';
 import { mismoTelefono } from '../seguimientos/reglas';
@@ -29,6 +29,8 @@ import { turnoClaude, llamadorReal, type LlamarClaude, type Herramientas, type E
 import { crearHoraConLink } from './horaConLink';
 import { conectarHoraLink } from './conectarHoraLink';
 import type { EventoAsistente } from './webhook';
+import { tipoDesde, elegirTresHoras, listaHoras, leerEleccion, textoSaludoHoras, textoLinkElegida, textoOtrasHoras, TEXTO_HORA_TOMADA, TEXTO_SIN_HORAS } from './horasLista';
+import { bloqueHoras } from '../linkHora';
 import { randomUUID } from 'node:crypto';
 
 conectarHoraLink();
@@ -210,17 +212,17 @@ type Envio = 'ok' | 'fallo' | 'callado';
  * mientras Claude pensaba, no se envía nada ('callado'). `urgente` (riesgo) se envía igual.
  * `cuentaSeguimiento`: solo una respuesta normal hace partir la secuencia de seguimientos (0027).
  */
-async function enviar(conv: Conversacion, texto: string, o: { urgente?: boolean; cuentaSeguimiento?: boolean } = {}): Promise<Envio> {
+async function enviar(conv: Conversacion, texto: string, o: { urgente?: boolean; cuentaSeguimiento?: boolean; interactivo?: object } = {}): Promise<Envio> {
   const { data: actual } = await supabase.from('asistente_conversaciones').select('estado, procesando_token').eq('id', conv.id).maybeSingle();
   // Si el candado venció y lo tomó otro proceso, este ya no envía (evita respuestas dobles).
   if (actual && conv.ficha && actual.procesando_token !== conv.ficha) return 'callado';
   if (!o.urgente && actual && actual.estado !== 'activa') return 'callado';
-  const r = await sendWhatsappText(conv.telefono, texto);
+  const r = o.interactivo ? await sendWhatsappInteractive(conv.telefono, o.interactivo) : await sendWhatsappText(conv.telefono, texto);
   if (!r.sent) {
     await logWarn('asistente/enviar', 'El asistente no pudo enviar un WhatsApp', { motivo: r.reason });
     return 'fallo';
   }
-  await supabase.from('asistente_mensajes').insert({ conversacion_id: conv.id, wamid: r.id ?? null, direccion: 'asistente', tipo: 'text', texto, respondido: true });
+  await supabase.from('asistente_mensajes').insert({ conversacion_id: conv.id, wamid: r.id ?? null, direccion: 'asistente', tipo: o.interactivo ? 'interactive' : 'text', texto, respondido: true });
   const hoy = todayCL();
   const mismoDia = conv.dia_respuestas === hoy;
   conv.respuestas_dia = (mismoDia ? conv.respuestas_dia : 0) + 1;
@@ -336,6 +338,9 @@ async function unTurno(id: string, ficha: string, llamar?: LlamarClaude): Promis
     await pasarAVale(aj, conv, idsPendientes, null, 'No se pudo responder a tiempo', 'El asistente no pudo responder en 30 minutos (WhatsApp o Claude no respondieron).');
     return true;
   }
+  // Motor «horas» (5 dic 2026): solo el primer mensaje con 3 horas reales en una lista; lo demás, Vale.
+  if (aj.modelo === 'horas') { await turnoHoras(aj, conv, pendientes, idsPendientes, nueva); return true; }
+
   /** Envía y cierra el turno. Si WhatsApp falla, NO se reintenta (evita repetir Claude y reservas): pasa a Vale. */
   const responderCon = async (texto: string, cuentaSeguimiento = true): Promise<boolean> => {
     const e = await enviar(conv, texto, { cuentaSeguimiento });
@@ -480,6 +485,91 @@ function primerNombreSeguro(n: string | null): string {
 }
 
 // ── Herramientas reales ──────────────────────────────────────────────────────
+
+// ── Motor «horas»: primer mensaje con 3 horas reales en una lista ─────────────
+/** Horas libres reales de los próximos días (misma calcularDisponibilidad de /agenda), de a 7 fechas. */
+async function buscarCandidatas(tipo: 'individual' | 'pareja', excluir: { fecha: string; hora: string }[] = []): Promise<Candidata[]> {
+  const servicios = await serviciosDe(tipo);
+  if (!servicios.length) return [];
+  const fechas = fechasCandidatas(todayCL(), { diasSemana: [] });
+  const out: Candidata[] = [];
+  for (let i = 0; i < fechas.length; i += 7) {
+    const lote = fechas.slice(i, i + 7);
+    const res = await Promise.all(lote.flatMap((fecha) => (['presencial', 'online'] as const).map(async (modalidad) => {
+      const svc = servicios.find((s) => !s.modality || s.modality === 'ambos' || s.modality === modalidad);
+      if (!svc) return [];
+      const r = await calcularDisponibilidad({ date: fecha, serviceId: svc.id, modality: modalidad });
+      if ('error' in r) return [];
+      return r.slots.map((hora) => ({ fecha, hora, modalidad }));
+    })));
+    for (const x of res.flat()) {
+      if (excluir.some((e) => e.fecha === x.fecha && e.hora === x.hora)) continue;
+      if (!out.some((c) => c.fecha === x.fecha && c.hora === x.hora)) out.push(x);
+    }
+    const presencial = out.some((c) => c.modalidad === 'presencial');
+    if (out.length >= 6 && new Set(out.map((c) => c.fecha)).size >= 3 && presencial) break;
+  }
+  return out;
+}
+
+/** Manda la lista; si WhatsApp no acepta la lista, manda las mismas horas como texto con su link corto. */
+async function enviarListaHoras(conv: Conversacion, opciones: OpcionHora[], intro?: string): Promise<Envio> {
+  conv.opciones = opciones;
+  await supabase.from('asistente_conversaciones').update({ opciones }).eq('id', conv.id);
+  const resumen = `[Lista de horas] ${opciones.map((o) => o.texto).join(' | ')}`;
+  const e = await enviar(conv, resumen, { interactivo: listaHoras(opciones, intro ? { intro } : {}) });
+  if (e !== 'fallo') return e;
+  return enviar(conv, bloqueHoras(opciones.map((o) => ({ tipo: o.tipo, modalidad: o.modalidad, fecha: o.fecha, hora: o.hora }))));
+}
+
+async function turnoHoras(aj: Ajustes, conv: Conversacion, pendientes: Mensaje[], ids: number[], nueva: boolean): Promise<void> {
+  const textos = pendientes.map((m) => m.texto ?? '');
+  const tipo = conv.opciones?.[0]?.tipo ?? tipoDesde(textos, conv.origen?.titular ? { headline: conv.origen.titular } : null);
+  const fallo = (e: Envio) => e === 'fallo'
+    ? pasarAVale(aj, conv, [], null, 'No se pudo enviar por WhatsApp', 'WhatsApp no aceptó el mensaje automático con tus horas. Revisa la conexión en el panel del asistente.')
+    : Promise.resolve();
+
+  if (nueva) {
+    const [opciones, e1] = await Promise.all([
+      buscarCandidatas(tipo).then((c) => elegirTresHoras(c, tipo)),
+      enviar(conv, textoSaludoHoras(primerNombreSeguro(conv.nombre), tipo)),
+    ]);
+    await marcarRespondidos(ids);
+    if (e1 !== 'ok') { await fallo(e1); return; }
+    if (!opciones.length) {
+      await pasarAVale(aj, conv, [], TEXTO_SIN_HORAS, 'No había horas libres para ofrecer', 'Le mandé el saludo, pero no encontré horas libres en tu agenda de los próximos días.');
+      return;
+    }
+    await fallo(await enviarListaHoras(conv, opciones));
+    return;
+  }
+
+  const el = leerEleccion(textos, conv.opciones);
+  // Escribió otra cosa (pregunta, audio, otro día): lo sigue Vale desde su teléfono, sin respuesta automática.
+  if (!el) { await marcarRespondidos(ids); await cambiarEstado(conv, 'vale', 'Escribió algo después de la lista: lo sigues tú'); return; }
+  if (el.tipo === 'otras') {
+    await pasarAVale(aj, conv, ids, textoOtrasHoras(tipo), 'Pidió otras horas: te toca a ti', 'Tocó «Ver otras horas». Le mandé el link de tu agenda completa; si te dice un día, respóndele tú.');
+    return;
+  }
+  const op = el.opcion;
+  const svc = (await serviciosDe(op.tipo)).find((s) => !s.modality || s.modality === 'ambos' || s.modality === op.modalidad);
+  const libre = svc ? await horaDisponible({ date: op.fecha, time: op.hora, serviceId: svc.id, modality: op.modalidad }) : null;
+  await marcarRespondidos(ids);
+  if (libre === false) {
+    const nuevas = elegirTresHoras(await buscarCandidatas(op.tipo, conv.opciones ?? []), op.tipo);
+    if (!nuevas.length) { await pasarAVale(aj, conv, [], TEXTO_SIN_HORAS, 'La hora que eligió se tomó y no había otras', 'Eligió una hora que se acababa de tomar y no encontré otras libres.'); return; }
+    await fallo(await enviarListaHoras(conv, nuevas, TEXTO_HORA_TOMADA));
+    return;
+  }
+  const texto = textoLinkElegida(op);
+  const e = await enviar(conv, texto);
+  if (e !== 'ok') { await fallo(e); return; }
+  const url = texto.split('\n\n')[1];
+  await supabase.from('asistente_conversaciones').update({ link_url: url }).eq('id', conv.id);
+  await logInfo('asistente/horas', `Eligió ${op.texto} en la lista y se le mandó el link de esa hora`, { conversacion: conv.id });
+  // Desde aquí la conversación es de Vale: si escribe, le responde ella.
+  await cambiarEstado(conv, 'vale', `Eligió ${op.texto}: le llegó el link para pagar`);
+}
 
 type Servicio = { id: string; type: string | null; modality: string | null };
 

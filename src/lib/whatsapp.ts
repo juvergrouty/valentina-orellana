@@ -104,6 +104,34 @@ export async function sendWhatsappText(toPhone: string, body: string): Promise<{
   }
 }
 
+// Mensaje interactivo (lista o botones) dentro de la ventana de servicio de 24 h. Lo usa el motor
+// «horas» del asistente (src/lib/asistente/horasLista.ts) para ofrecer 3 horas reales en una lista.
+export async function sendWhatsappInteractive(toPhone: string, interactive: object): Promise<{ sent: boolean; reason?: string; id?: string }> {
+  const cfg = await getWhatsappConfig();
+  if (!cfg) return { sent: false, reason: 'whatsapp_not_connected' };
+  const to = normalizePhone(toPhone);
+  if (!to) return { sent: false, reason: 'no_phone' };
+  try {
+    const res = await fetch(`${graphDe(cfg)}/${cfg.phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authDe(cfg) },
+      body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'interactive', interactive }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const reason = data?.error?.message ?? `graph_error_${res.status}`;
+      await logError('whatsapp/interactivo', 'Falló el envío de una lista de WhatsApp', { to, reason });
+      return { sent: false, reason };
+    }
+    const id = typeof data?.messages?.[0]?.id === 'string' ? data.messages[0].id : undefined;
+    return { sent: true, ...(id ? { id } : {}) };
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : 'unknown';
+    await logError('whatsapp/interactivo', 'Excepción al enviar una lista de WhatsApp', { to, reason });
+    return { sent: false, reason };
+  }
+}
+
 // Envía un mensaje usando una plantilla ya aprobada por Meta — el único tipo
 // de mensaje que Meta permite enviar de forma proactiva (fuera de la ventana
 // de servicio de 24h). Si la plantilla todavía no fue aprobada (o el nombre

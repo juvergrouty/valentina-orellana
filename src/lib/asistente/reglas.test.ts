@@ -230,7 +230,9 @@ test('modo sin IA: preguntas frecuentes con textos fijos; lo demás pasa a Vale 
   assert.equal(otro.pasarAVale, true);
   assert.match(otro.texto, /\/agenda$/);
   assert.equal(motorValido('sin_ia'), 'sin_ia');
-  assert.equal(motorValido('cualquiera'), 'claude-opus-5-5');
+  assert.equal(motorValido('cualquiera'), 'horas');
+  assert.equal(motorValido('horas'), 'horas');
+  assert.equal(motorValido('claude-sonnet-5-5'), 'claude-sonnet-5-5');
 });
 
 test('ajustes con valores inválidos vuelven a lo seguro', () => {

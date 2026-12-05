@@ -87,6 +87,7 @@ const MODOS = [
   { v: 'encendido', t: 'Encendido', d: 'Responde a las consultas nuevas que llegan desde un anuncio o el sitio.' },
 ];
 const MODELOS = [
+  { v: 'horas', t: 'Solo el primer mensaje con 3 horas reales (recomendado)', c: 'saludo + lista con tus 3 próximas horas y «Ver otras horas»; lo demás lo respondes tú, US$0 en IA' },
   { v: 'claude-opus-5-5', t: 'Claude Opus 5.5 (recomendado, el más cuidadoso)', c: 'unos US$27 a 50 al mes con 300 chats' },
   { v: 'claude-sonnet-5-5', t: 'Claude Sonnet 5.5 (intermedio)', c: 'unos US$14 a 25 al mes con 300 chats' },
   { v: 'claude-haiku-5-5', t: 'Claude Haiku 5.5 (el más barato, menos cuidadoso)', c: 'menos de US$2 al mes con 300 chats' },
@@ -144,7 +145,7 @@ const ultimoEntrante = convs.map((c) => c.ultimo_entrante_at).filter(Boolean).so
         <form method="POST" action="/api/admin/asistente" class="flex flex-wrap items-center gap-2 mb-3">
           <input type="hidden" name="accion" value="modelo" />
           <input type="hidden" name="redirect" value={vuelta} />
-          <label for="modelo">Modelo de Claude:</label>
+          <label for="modelo">Cómo responde:</label>
           <select id="modelo" name="modelo" class="border rounded px-2 py-1">
             {MODELOS.map((m) => <option value={m.v} selected={aj!.modelo === m.v}>{m.t}: {m.c}</option>)}
           </select>

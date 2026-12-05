@@ -2,6 +2,18 @@
 
 Responde en menos de 1 minuto, las 24 horas, a quien escribe desde un anuncio o desde el sitio. Pregunta qué días y horarios le acomodan, ofrece hasta 3 horas reales de la agenda y deja el link de pago de esa hora. Código en `src/lib/asistente/`, panel en `/admin/asistente`, migración `supabase/migrations/0029_asistente_whatsapp.sql` (sin aplicar).
 
+## 0. Motor «horas» (5 dic 2026, el que se enciende primero)
+
+Vale aprobó contratar Kapso Pro para que **el primer mensaje salga con sus horas realmente disponibles**. Sin IA y sin conversar:
+
+1. A quien escribe por primera vez desde un anuncio o el sitio le llega un saludo corto (50 minutos, Las Condes u online, valor según individual o pareja, no Fonasa, boleta para Isapre).
+2. Justo después, una **lista** de WhatsApp con 3 horas reales (la presencial más próxima y las 2 online más próximas, en días distintos) y «Ver otras horas». Es lista y no botones porque WhatsApp admite máximo 3 botones.
+3. Al tocar una hora se revisa que siga libre y se manda el link corto de esa hora (`/r/<código>`, PR 7), que abre la agenda para pagar. Si se tomó, manda las más cercanas.
+4. «Ver otras horas» manda la agenda completa y le pasa el chat a Vale. Cualquier otra cosa que escriba la sigue Vale desde su teléfono, sin respuesta automática.
+5. Si Vale escribe desde su app, el asistente se calla en ese chat (eco de coexistencia).
+
+Se elige en el panel, «Cómo responde» → «Solo el primer mensaje con 3 horas reales». Es el valor por defecto. Código: `src/lib/asistente/horasLista.ts` (probado en `horasLista.test.ts`) y `turnoHoras` en `motor.ts`.
+
 ## 1. Qué estudiamos y cómo lo superamos
 
 Investigación del 22 nov 2026. Solo se miró lo que se ve desde afuera en los productos comerciales, y el código de los proyectos de código abierto. **No se copió código de ninguno**: todo el asistente se escribió desde cero.
