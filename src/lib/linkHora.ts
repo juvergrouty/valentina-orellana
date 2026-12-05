@@ -74,8 +74,12 @@ export function lineaHora(h: HoraLink, dominio = 'valentinaorellana.cl'): string
 /** Bloque para pegar en WhatsApp. Siempre termina con una pregunta para elegir (regla de Vale, 5 dic). */
 export function bloqueHoras(horas: HoraLink[], dominio = 'valentinaorellana.cl'): string {
   const n = horas.length;
-  const intro = n === 1 ? 'Tengo esta hora. Toca el link para reservarla:' : `Tengo estas ${n} horas. Toca la que te acomode para reservarla:`;
-  return `${intro}\n\n${horas.map((h) => lineaHora(h, dominio)).join('\n\n')}\n\n¿Te acomoda alguna? Si prefieres, me dices cuál y yo te la reservo.`;
+  const pareja = horas.length > 0 && horas.every((h) => h.tipo === 'pareja');
+  const intro = n === 1
+    ? `Tengo esta hora. ${pareja ? 'Toquen' : 'Toca'} el link para reservarla:`
+    : `Tengo estas ${n} horas. ${pareja ? 'Toquen la que les acomode' : 'Toca la que te acomode'} para reservarla:`;
+  const cierre = pareja ? '¿Les acomoda alguna? Si prefieren, me dicen cuál y yo se la reservo.' : '¿Te acomoda alguna? Si prefieres, me dices cuál y yo te la reservo.';
+  return `${intro}\n\n${horas.map((h) => lineaHora(h, dominio)).join('\n\n')}\n\n${cierre}`;
 }
 
 /** Parámetros de /agenda para un servicio ya resuelto. */

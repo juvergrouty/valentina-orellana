@@ -648,7 +648,7 @@ const resumenPareja     = resumenGrupo('pareja');
 
   function formatDateEs(iso) {
     const [y, m, d] = iso.split('-');
-    return `${parseInt(d)} de ${MONTHS_ES[parseInt(m) - 1]} de ${y}`;
+    return `${parseInt(d)} de ${MONTHS_ES[parseInt(m) - 1].toLowerCase()} de ${y}`;
   }
 
   // "lunes 13 de octubre" (para lectores de pantalla)
@@ -721,6 +721,9 @@ const resumenPareja     = resumenGrupo('pareja');
       enfocarTitulo($(`step-${n}`));
       anunciar(`Paso ${n} de 4: ${STEP_LABELS[n - 1]}`);
     }
+    // Botón flotante de WhatsApp: en celular, desde el paso 2 tapaba el resumen y «Elegir» (revisión
+    // del 5 dic 2026, links por hora). El paso 1 ya trae su propio enlace a WhatsApp.
+    document.documentElement.classList.toggle('agenda-avanzada', n >= 2);
     // Resumen del servicio: visible desde el paso 2 en adelante
     const sum = $('service-summary');
     if (sum) sum.style.display = n >= 2 ? 'flex' : 'none';
