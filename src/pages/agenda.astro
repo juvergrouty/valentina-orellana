@@ -213,7 +213,7 @@ const resumenPareja     = resumenGrupo('pareja');
         <h2 class="step-title font-heading font-light text-3xl text-ink mb-4 focus:outline-none" tabindex="-1">Elige fecha y hora</h2>
         <!-- Link directo a una hora que ya se tomó (5 dic 2026): las más cercanas, a un toque. -->
         <div id="hora-directa-tomada" role="status" class="hidden bg-[#FFF7E8] border border-[#E8C98A] px-5 py-4 mb-6 max-w-2xl">
-          <p class="font-body text-sm text-ink font-semibold mb-1">Esa hora se acaba de reservar.</p>
+          <p id="hora-directa-tomada-titulo" class="font-body text-sm text-ink font-semibold mb-1">Esa hora se acaba de reservar.</p>
           <p id="hora-directa-tomada-txt" class="font-body text-sm text-ink leading-relaxed"></p>
           <div id="hora-directa-alternativas" class="flex flex-col gap-2 mt-3"></div>
         </div>
@@ -1292,10 +1292,14 @@ const resumenPareja     = resumenGrupo('pareja');
     const caja = $('hora-directa-tomada');
     if (!caja) return;
     const lugar = state.modalityChoice === 'online' ? 'online' : 'presencial en Las Condes';
-    $('hora-directa-tomada-txt').textContent = `El ${fechaLargaEs(iso)} a las ${hora} ya no está libre. Estas son las más cercanas, ${lugar}:`;
     const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
-    const desde = iso > hoy ? iso : hoy;
-    const fechas = Array.from({ length: 21 }, (_, i) => isoMas(desde, i));
+    const ahoraCL = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' });
+    const yaPaso = iso < hoy || (iso === hoy && hora <= ahoraCL);
+    $('hora-directa-tomada-titulo').textContent = yaPaso ? 'Esa hora ya pasó.' : 'Esa hora se acaba de reservar.';
+    $('hora-directa-tomada-txt').textContent = `${yaPaso ? 'La hora del' : 'El'} ${fechaLargaEs(iso)} a las ${hora} ya no está disponible. Estas son las más cercanas, ${lugar}:`;
+    const semanaAntes = isoMas(iso, -7);
+    const desde = semanaAntes > hoy ? semanaAntes : hoy;
+    const fechas = Array.from({ length: 28 }, (_, i) => isoMas(desde, i));
     let dias = {};
     try {
       const dur = state.sessionDuration ? `&duration=${state.sessionDuration}` : '';
@@ -1303,23 +1307,17 @@ const resumenPareja     = resumenGrupo('pareja');
       const res = await fetch(`/api/availability/mes?fechas=${fechas.join(',')}&service_id=${encodeURIComponent(state.serviceId)}${dur}${mod}`, { cache: 'no-store' });
       if (res.ok) dias = (await res.json()).dias ?? {};
     } catch { /* sin alternativas: queda el calendario */ }
-    const ahoraCL = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' });
+    // Las 3 más cercanas en el tiempo a la hora pedida (antes o después), sin horas que ya pasaron.
+    const minutos = (f, h) => Date.parse(`${f}T${h}:00Z`) / 60000;
+    const pedida = minutos(iso, hora);
     const opciones = [];
-    for (const f of Object.keys(dias).sort()) {
-      for (const h of dias[f]) {
-        if (f === hoy && h <= ahoraCL) continue;
-        if (f < iso || (f === iso && h < hora)) continue; // primero lo que viene después de la hora pedida
-        opciones.push([f, h]);
-      }
+    for (const f of Object.keys(dias)) for (const h of dias[f]) {
+      if (f === hoy && h <= ahoraCL) continue;
+      opciones.push([f, h]);
     }
-    if (opciones.length < 3) {
-      // Si después no hay suficientes, se completan con las anteriores (desde hoy).
-      for (const f of Object.keys(dias).sort()) for (const h of dias[f]) {
-        if (f === hoy && h <= ahoraCL) continue;
-        if (!opciones.some(([a, b]) => a === f && b === h)) opciones.push([f, h]);
-      }
-      opciones.sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]));
-    }
+    opciones.sort((a, b) => Math.abs(minutos(a[0], a[1]) - pedida) - Math.abs(minutos(b[0], b[1]) - pedida));
+    opciones.splice(3);
+    opciones.sort((a, b) => (a[0] + a[1]).localeCompare(b[0] + b[1]));
     const cont = $('hora-directa-alternativas');
     cont.innerHTML = '';
     for (const [f, h] of opciones.slice(0, 3)) {
@@ -1328,16 +1326,16 @@ const resumenPareja     = resumenGrupo('pareja');
       btn.dataset.cta = 'agenda_hora_directa_alternativa';
       btn.className = 'flex items-center justify-between gap-3 text-left bg-white border border-dust hover:border-forest px-4 py-3 min-h-[44px] transition-colors';
       const dia = fechaLargaEs(f).replace(/^(\S+)/, (d) => d.charAt(0).toUpperCase() + d.slice(1));
-      btn.innerHTML = `<span class="font-body text-sm text-ink"><span class="font-semibold">${dia}, ${h}</span><span class="block text-xs text-stone">${state.modalityChoice === 'online' ? 'Online' : 'Presencial'} · ${formatCLP(state.sessionPrice)}</span></span><span class="label text-forest">Elegir →</span>`;
+      btn.innerHTML = `<span class="font-body text-sm text-ink"><span class="font-semibold">${dia}, ${h}</span><span class="block text-xs text-stone">${state.modalityChoice === 'online' ? 'Online' : 'Presencial'} · ${formatCLP(state.sessionPrice)}</span></span><span class="label text-forest whitespace-nowrap">Elegir →</span>`;
       btn.addEventListener('click', async () => {
         caja.classList.add('hidden');
         await abrirHoraDirecta(f, h);
       });
       cont.appendChild(btn);
     }
-    if (!opciones.length) $('hora-directa-tomada-txt').textContent = `El ${fechaLargaEs(iso)} a las ${hora} ya no está libre. Elige otro día en el calendario o escríbeme y lo vemos.`;
+    if (!opciones.length) $('hora-directa-tomada-txt').textContent = `La hora del ${fechaLargaEs(iso)} a las ${hora} ya no está disponible. Elige otro día en el calendario o escríbeme y lo vemos.`;
     caja.classList.remove('hidden');
-    anunciar('Esa hora se acaba de reservar. Te muestro las más cercanas.');
+    anunciar(`${yaPaso ? 'Esa hora ya pasó' : 'Esa hora se acaba de reservar'}. Te muestro las más cercanas.`);
   }
 
   $('otra-hora-directa')?.addEventListener('click', () => goToStep(2));
