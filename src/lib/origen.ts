@@ -45,6 +45,10 @@ export function calcularCanal(first: OrigenTouch | null, last: OrigenTouch | nul
   const ref = (t.referrer_host ?? '').toLowerCase();
   const hay = (re: RegExp) => re.test(src) || re.test(ref);
   if (t.gclid || t.gbraid || t.wbraid || (src === 'google' && ['cpc', 'ppc', 'paid'].includes(med))) return 'Google Ads';
+  // Reservas del asistente (src/lib/asistente/reglas.ts, origenReserva) y links por hora que Vale manda (src/lib/linkHora.ts).
+  if (src === 'whatsapp') return ['anuncio', 'mensaje_anuncio'].includes(med) ? 'WhatsApp (anuncio)' : 'WhatsApp';
+  // Links abiertos dentro de WhatsApp llegan con referrer l.wl.co (5 dic 2026: una primera sesión quedó «Sin confirmar» así).
+  if (/(^|\.)wl\.co$|whatsapp/.test(ref)) return 'WhatsApp';
   if (hay(/instagram|^ig$/)) return 'Instagram';
   if (hay(/facebook|^fb$/)) return 'Facebook';
   if (hay(/doctoralia/)) return 'Doctoralia';
