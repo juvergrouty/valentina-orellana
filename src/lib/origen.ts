@@ -45,6 +45,8 @@ export function calcularCanal(first: OrigenTouch | null, last: OrigenTouch | nul
   const ref = (t.referrer_host ?? '').toLowerCase();
   const hay = (re: RegExp) => re.test(src) || re.test(ref);
   if (t.gclid || t.gbraid || t.wbraid || (src === 'google' && ['cpc', 'ppc', 'paid'].includes(med))) return 'Google Ads';
+  // Links por hora que Vale manda por WhatsApp (5 dic 2026, src/lib/linkHora.ts).
+  if (src === 'whatsapp') return 'WhatsApp';
   if (hay(/instagram|^ig$/)) return 'Instagram';
   if (hay(/facebook|^fb$/)) return 'Facebook';
   if (hay(/doctoralia/)) return 'Doctoralia';
