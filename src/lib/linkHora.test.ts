@@ -49,3 +49,12 @@ test('url de agenda sin datos personales', () => {
   const u = urlAgendaHora({ tipo: 'individual', modalidad: 'online', fecha: '2026-12-10', hora: '20:00' }, 'abc');
   assert.equal(u, '/agenda?servicio=abc&modalidad=online&fecha=2026-12-10&hora=20%3A00&utm_source=whatsapp&utm_medium=respuesta&utm_campaign=horas-directas');
 });
+
+test('bloque de horas de pareja en plural', () => {
+  const b = bloqueHoras([
+    { tipo: 'pareja', modalidad: 'online', fecha: '2026-12-09', hora: '21:00' },
+    { tipo: 'pareja', modalidad: 'presencial', fecha: '2026-12-10', hora: '09:00' },
+  ]);
+  assert.match(b, /^Tengo estas 2 horas\. Toquen la que les acomode para reservarla:/);
+  assert.match(b, /¿Les acomoda alguna\? Si prefieren, me dicen cuál y yo se la reservo\.$/);
+});
