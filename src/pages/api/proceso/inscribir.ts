@@ -5,7 +5,8 @@ import { dominioRecibeCorreo } from '../../../lib/correoDominio';
 import { limpiarOrigen } from '../../../lib/origen';
 import { limpiarRut, rutValido } from '../../../lib/rut';
 import { logInfo, logWarn, logError } from '../../../lib/logger';
-import { configProceso, esAdmin, flowBaseDesdeSettings, expirarPendientesProceso, cuposProceso } from '../../../lib/proceso';
+import { configProceso, esAdmin, flowBaseDesdeSettings, expirarPendientesProceso, cuposProceso, correoAdminProceso } from '../../../lib/proceso';
+import { sendProcesoTransferencia, sendProcesoAdminNotification } from '../../../lib/email';
 import { ordenFlowProceso, TERMINOS_VERSION } from '../../../lib/procesoUtils';
 import { validarNombre, validarCorreo, validarTelefono } from '../../../lib/vitrinaUtils';
 
@@ -58,6 +59,11 @@ async function inscribir(request: Request, cookies: Parameters<APIRoute>[0]['coo
   const correo = str('email', 250).toLowerCase();
   const telefono = str('phone', 40);
   const sinRut = body.sin_rut === true;
+  const metodo = body.metodo === 'transferencia' ? 'transferencia' : 'flow';
+  if (metodo === 'transferencia' && !config.datosTransferencia) {
+    return json({ ok: false, error: 'El pago por transferencia no está disponible en este momento. Paga con tarjeta o escríbeme por WhatsApp.' }, 503);
+  }
+  const monto = metodo === 'transferencia' ? config.precioTransferencia : config.precio;
   const rut = sinRut ? '' : limpiarRut(str('rut', 20));
   if (!validarNombre(nombre)) return json({ ok: false, error: 'Revisa tu nombre.', campo: 'name' }, 400);
   if (!validarCorreo(correo)) return json({ ok: false, error: 'Revisa tu correo.', campo: 'email' }, 400);
@@ -109,7 +115,7 @@ async function inscribir(request: Request, cookies: Parameters<APIRoute>[0]['coo
     return json({ ok: false, error: 'Los cupos están tomados. Escríbeme por WhatsApp si quieres quedar en lista de espera.', errorType: 'agotado' }, 409);
   }
 
-  const { data: flowOn } = await supabase.from('settings').select('value').eq('key', 'flow_enabled').maybeSingle();
+  const { data: flowOn } = metodo === 'flow' ? await supabase.from('settings').select('value').eq('key', 'flow_enabled').maybeSingle() : { data: null };
   if (flowOn?.value === 'false') {
     return json({ ok: false, error: 'El pago online está temporalmente deshabilitado. Escríbeme por WhatsApp.' }, 503);
   }
@@ -121,7 +127,8 @@ async function inscribir(request: Request, cookies: Parameters<APIRoute>[0]['coo
     phone: telefono,
     rut: sinRut ? null : rut,
     status: 'pending_payment',
-    amount: config.precio,
+    amount: monto,
+    metodo,
     terms_version: TERMINOS_VERSION,
     terms_accepted_at: ahora,
     terms_ip: ip,
@@ -143,13 +150,23 @@ async function inscribir(request: Request, cookies: Parameters<APIRoute>[0]['coo
     }
   }
 
+  if (metodo === 'transferencia') {
+    // Sin Flow: el cupo queda reservado 48 h y Valentina lo confirma a mano al
+    // recibir la transferencia (Proceso → Marcar pagado), lo que envía la confirmación.
+    const datos = { inscripcion_id: nueva.id, name: nombre, email: correo, phone: telefono, rut: sinRut ? null : rut, amount: monto };
+    const envio = await sendProcesoTransferencia({ ...datos, datos_transferencia: config.datosTransferencia }, { idempotencyKey: `proceso-transferencia-${nueva.id}` }).catch((e) => ({ sent: false, reason: String(e) }));
+    if (!envio.sent) await logError('proceso/transferencia', `No se pudo enviar los datos de transferencia a ${nombre}. Envíaselos por WhatsApp.`, { inscripcionId: nueva.id, error: envio.reason });
+    await sendProcesoAdminNotification({ ...datos, esperandoTransferencia: true }, await correoAdminProceso(), { idempotencyKey: `proceso-admin-transf-${nueva.id}` }).catch(() => {});
+    return json({ ok: true, transferencia: true, monto, datos: config.datosTransferencia });
+  }
+
   const reqUrl = new URL(request.url);
   const siteUrl = `${reqUrl.protocol}//${reqUrl.host}`;
   let orden;
   try {
     orden = await createPaymentOrder({
       subject:         'Proceso con plan claro (12 sesiones de psicoterapia individual) — Ps. Valentina Orellana',
-      amount:          config.precio,
+      amount:          monto,
       email:           correo,
       orderId:         ordenFlowProceso(nueva.id),
       urlConfirmation: `${siteUrl}/api/proceso/flow-confirm`,
@@ -159,7 +176,7 @@ async function inscribir(request: Request, cookies: Parameters<APIRoute>[0]['coo
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    await logError('proceso/flow', 'Error creando la orden de Flow del Proceso', { inscripcionId: nueva.id, amount: config.precio, error: msg });
+    await logError('proceso/flow', 'Error creando la orden de Flow del Proceso', { inscripcionId: nueva.id, amount: monto, error: msg });
     await supabase.from('proceso_inscripciones').delete().eq('id', nueva.id).eq('status', 'pending_payment');
     const esCorreo = msg.includes('1620') || /email/i.test(msg);
     return json({ ok: false, error: esCorreo

@@ -1480,10 +1480,44 @@ export async function sendProcesoConfirmation(data: ProcesoEmailData, opts: { id
   return res.error ? { sent: false, reason: res.error.message } : { sent: true };
 }
 
-export async function sendProcesoAdminNotification(data: ProcesoEmailData & { cupos?: string | null }, adminEmail: string, opts: { idempotencyKey?: string } = {}): Promise<{ sent: boolean; reason?: string }> {
+/** Eligió transferencia: datos para transferir (cupo reservado 48 h). */
+export async function sendProcesoTransferencia(data: ProcesoEmailData & { datos_transferencia: string }, opts: { idempotencyKey?: string } = {}): Promise<{ sent: boolean; reason?: string }> {
   const client = getResend();
   if (!client) return { sent: false, reason: 'RESEND_API_KEY no configurado' };
-  const subject = `Proceso con plan claro pagado — ${data.name}`;
+  const subject = 'Tu cupo en el Proceso con plan claro está reservado por 48 horas';
+  const p = (t: string) => `<p style="font-family:'Inter',sans-serif;font-size:0.88rem;color:#1A1A18;line-height:1.65;margin:0 0 1rem;">${t}</p>`;
+  const res = await client.emails.send({
+    from: FROM,
+    replyTo: PATIENT_REPLY_TO,
+    to:   data.email,
+    subject,
+    html: `
+      <div style="font-family:'Georgia',serif;max-width:560px;margin:0 auto;padding:2rem;color:#1A1A18;background:#FAF7F4;">
+        ${LOGO_HEADER}
+        <h1 style="font-size:1.6rem;font-weight:400;margin-bottom:1.25rem;color:#1A1A18;">Tu cupo está reservado</h1>
+        ${p(`Hola ${escapeHtml(nombreSaludo(data.name))}, reservé tu cupo en el Proceso con plan claro por 48 horas. Para confirmarlo, transfiere ${formatCLP(data.amount)} a estos datos:`)}
+        <div style="background:#F4F0EC;padding:1.25rem 1.5rem;margin-bottom:1.5rem;font-family:'Inter',sans-serif;font-size:0.88rem;line-height:1.7;white-space:pre-line;">${escapeHtml(data.datos_transferencia)}</div>
+        ${p('Cuando la reciba, te confirmo por correo y te escribo para fijar tu horario semanal. Si pasan 48 horas sin la transferencia, el cupo se libera.')}
+        <a href="https://wa.me/56972735696"
+           style="display:inline-block;border:1px solid #576352;color:#576352;padding:0.65rem 1.3rem;
+                  text-decoration:none;font-family:'Inter',sans-serif;font-size:0.75rem;
+                  letter-spacing:0.1em;text-transform:uppercase;">
+          Escribir por WhatsApp
+        </a>
+        ${CIERRE_PACIENTE}
+      </div>
+    `,
+  }, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined);
+  if ((res.error as { name?: string } | null)?.name === 'invalid_idempotent_request') (res as { error: unknown }).error = null;
+  await logEmail('email/proceso-transferencia', data.email, subject, !res.error, res.error?.message);
+  return res.error ? { sent: false, reason: res.error.message } : { sent: true };
+}
+
+export async function sendProcesoAdminNotification(data: ProcesoEmailData & { cupos?: string | null; esperandoTransferencia?: boolean }, adminEmail: string, opts: { idempotencyKey?: string } = {}): Promise<{ sent: boolean; reason?: string }> {
+  const client = getResend();
+  if (!client) return { sent: false, reason: 'RESEND_API_KEY no configurado' };
+  const espera = !!data.esperandoTransferencia;
+  const subject = espera ? `Proceso con plan claro: cupo reservado, esperando transferencia — ${data.name}` : `Proceso con plan claro pagado — ${data.name}`;
   const fila = (k: string, v: string, fuerte = false) => `
           <tr><td style="padding:0.35rem 0;color:#6B6860;width:35%;">${k}</td>
               <td style="padding:0.35rem 0;${fuerte ? 'font-weight:500;' : ''}">${v}</td></tr>`;
@@ -1494,18 +1528,18 @@ export async function sendProcesoAdminNotification(data: ProcesoEmailData & { cu
     html: `
       <div style="font-family:'Inter',sans-serif;max-width:480px;margin:0 auto;padding:1.5rem;color:#1A1A18;background:#FAF7F4;">
         <h2 style="font-size:1rem;font-weight:600;margin-bottom:1.25rem;border-bottom:2px solid #576352;padding-bottom:0.5rem;">
-          Nuevo Proceso con plan claro pagado
+          ${espera ? 'Cupo reservado: esperando transferencia (48 h)' : 'Nuevo Proceso con plan claro pagado'}
         </h2>
         <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
           ${fila('Nombre', escapeHtml(data.name), true)}
           ${fila('RUT', escapeHtml(data.rut || 'Sin RUT chileno'))}
           ${fila('Correo', escapeHtml(data.email))}
           ${fila('Teléfono', escapeHtml(data.phone ?? ''))}
-          ${fila('Monto', `${formatCLP(data.amount)} · pagado`, true)}
+          ${fila('Monto', `${formatCLP(data.amount)} · ${espera ? 'por transferencia, pendiente' : 'pagado'}`, true)}
           ${data.cupos ? fila('Cupos', escapeHtml(data.cupos)) : ''}
         </table>
         <p style="font-size:0.82rem;line-height:1.6;margin:1.25rem 0 0;">
-          <strong>Hoy:</strong> emite UNA boleta de honorarios por el total, con la glosa «Programa de 12 sesiones de psicoterapia individual», y anota el folio en el panel. Este pago no emite boleta automática.
+          ${espera ? '<strong>Cuando llegue la transferencia:</strong> márcala como pagada en el panel (le llega la confirmación) y ese día emite UNA boleta por el monto transferido. Si no llega en 48 h, el cupo se libera solo.<br /><br />' : ''}<strong>${espera ? 'Al confirmar' : 'Hoy'}:</strong> emite UNA boleta de honorarios por el total, con la glosa «Programa de 12 sesiones de psicoterapia individual», y anota el folio en el panel. Este pago no emite boleta automática.
         </p>
         <a href="https://www.valentinaorellana.cl/admin/proceso"
            style="display:inline-block;margin-top:1.25rem;background:#1A1A18;color:white;

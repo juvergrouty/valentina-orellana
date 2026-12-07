@@ -16,7 +16,9 @@ export const ESTADO_PROCESO_LABEL: Record<ProcesoEstado, string> = {
 export const PROCESO_SESIONES = 12;
 /** Sesiones en que se entrega el certificado de atención (fin de cada etapa). */
 export const HITOS_CERTIFICADO = [4, 8, 12] as const;
-export const PROCESO_PRECIO_DEFECTO = 1_200_000;
+export const PROCESO_PRECIO_DEFECTO = 1_302_000;              // con tarjeta: 6 × $217.000
+export const PROCESO_PRECIO_TRANSFERENCIA_DEFECTO = 1_200_000;
+export const PROCESO_CUOTAS = 6;
 export const PROCESO_CUPOS_DEFECTO = 2;
 /** Versión de las condiciones que la persona acepta antes de pagar. Cambiarla
  *  cada vez que cambie el texto de las condiciones en /proceso. */
@@ -24,15 +26,26 @@ export const TERMINOS_VERSION = '2026-12-07';
 /** Glosa de la boleta única (validada el 7 dic 2026; ver memoria del proyecto). */
 export const GLOSA_BOLETA = 'Programa de 12 sesiones de psicoterapia individual';
 
-// Un pago pendiente guarda el cupo 30 minutos (igual que reservas y vitrina).
+// Un pago pendiente con tarjeta guarda el cupo 30 minutos (igual que reservas
+// y vitrina); una transferencia, 48 horas (hay que hacerla y confirmarla a mano).
 export const PROCESO_EXPIRA_MS = 30 * 60 * 1000;
+export const PROCESO_EXPIRA_TRANSFERENCIA_MS = 48 * 60 * 60 * 1000;
 
-/** ¿Ocupa uno de los cupos? En curso, o esperando pago hace menos de 30 min.
+export function plazoPendiente(metodo: string | null | undefined): number {
+  return metodo === 'transferencia' ? PROCESO_EXPIRA_TRANSFERENCIA_MS : PROCESO_EXPIRA_MS;
+}
+
+/** ¿Ocupa uno de los cupos? En curso, o esperando pago dentro de su plazo.
  *  Terminado, cancelado y vencido liberan el cupo. */
-export function ocupaCupoProceso(i: { status: string; created_at: string }, ahora = Date.now()): boolean {
+export function ocupaCupoProceso(i: { status: string; created_at: string; metodo?: string | null }, ahora = Date.now()): boolean {
   if (i.status === 'paid') return true;
-  if (i.status === 'pending_payment') return ahora - new Date(i.created_at).getTime() < PROCESO_EXPIRA_MS;
+  if (i.status === 'pending_payment') return ahora - new Date(i.created_at).getTime() < plazoPendiente(i.metodo);
   return false;
+}
+
+/** Valor de cada cuota con tarjeta (redondeado hacia arriba al peso). */
+export function valorCuota(precio: number, cuotas = PROCESO_CUOTAS): number {
+  return Math.ceil(precio / cuotas);
 }
 
 export function cuposLibres(cupos: number, ocupados: number): number {
@@ -126,9 +139,10 @@ export function fechaCL(f: string): string {
 /** Condiciones que la persona acepta antes de pagar (versión TERMINOS_VERSION).
  *  Fuente única: se muestran en /proceso y van copiadas en el correo de
  *  confirmación (respaldo ante un contracargo). Si cambian, subir la versión. */
-export function condicionesProceso(precioTexto: string): string[] {
+export function condicionesProceso(precioTarjeta: string, precioTransferencia: string, cuota: string): string[] {
   return [
-    `Valor: ${precioTexto} en un solo pago con Flow. Con tarjeta de crédito puedes pagarlo en cuotas, según las condiciones de tu banco.`,
+    `Valor: ${precioTransferencia} por transferencia, o ${precioTarjeta} con tarjeta a través de Flow (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}). La diferencia corresponde al costo del pago con tarjeta en cuotas.`,
+    `Si eliges transferencia, tu cupo queda reservado 48 horas; se confirma cuando recibo la transferencia.`,
     'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
     'Si yo no puedo realizar una sesión, la reprogramamos sin costo y el plazo se extiende lo necesario.',
     'Si no asistes a una sesión, se descuenta de tus 12 sesiones. Si me avisas antes, intento reprogramarla esa misma semana según mi disponibilidad, pero no está garantizado. Una sesión a la que no asististe no aparece en el certificado de atención, porque el certificado solo acredita sesiones realizadas.',

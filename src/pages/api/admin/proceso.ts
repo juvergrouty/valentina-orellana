@@ -3,7 +3,7 @@ import { supabase } from '../../../lib/supabase';
 import { logInfo } from '../../../lib/logger';
 import { todayCL } from '../../../lib/dateUtils';
 import { limpiarRut, rutValido } from '../../../lib/rut';
-import { enviarConfirmacionProceso, SETTING_ACTIVO, SETTING_CUPOS, SETTING_PRECIO } from '../../../lib/proceso';
+import { enviarConfirmacionProceso, SETTING_ACTIVO, SETTING_CUPOS, SETTING_PRECIO, SETTING_PRECIO_TRANSFERENCIA, SETTING_DATOS_TRANSFERENCIA } from '../../../lib/proceso';
 import { agregarSesion, quitarSesion, enteroSetting, fechaValida, HITOS_CERTIFICADO, PROCESO_PRECIO_DEFECTO } from '../../../lib/procesoUtils';
 import { validarNombre, validarCorreo } from '../../../lib/vitrinaUtils';
 
@@ -33,11 +33,13 @@ export const POST: APIRoute = async ({ request }) => {
   if (action === 'ajustes') {
     const cupos = enteroSetting(s('cupos'), 0, 1, 20);
     const precio = enteroSetting(s('precio'), 0, 1000, 50_000_000);
+    const precioTransf = enteroSetting(s('precio_transferencia'), 0, 1000, 50_000_000);
+    const datosTransf = String(form.get('datos_transferencia') ?? '').trim().slice(0, 600);
     const video = s('video', 500);
     if (!cupos) return volver({ error: 'Cupos: escribe un número entre 1 y 20.' });
-    if (!precio) return volver({ error: 'Precio inválido.' });
+    if (!precio || !precioTransf) return volver({ error: 'Precio inválido.' });
     if (video && !/^https:\/\//i.test(video)) return volver({ error: 'El video debe ser un enlace https:// (YouTube, Vimeo o .mp4).' });
-    for (const [k, v] of [[SETTING_CUPOS, String(cupos)], [SETTING_PRECIO, String(precio)], ['proceso_video_url', video]] as const) {
+    for (const [k, v] of [[SETTING_CUPOS, String(cupos)], [SETTING_PRECIO, String(precio)], [SETTING_PRECIO_TRANSFERENCIA, String(precioTransf)], [SETTING_DATOS_TRANSFERENCIA, datosTransf], ['proceso_video_url', video]] as const) {
       const { error } = await guardarSetting(k, v);
       if (error) return volver({ error: `No se pudo guardar: ${error.message}` });
     }
@@ -55,7 +57,7 @@ export const POST: APIRoute = async ({ request }) => {
     if (form.get('condiciones') !== 'on') return volver({ error: 'Antes de registrarla, la persona debe haber aceptado las condiciones por escrito (correo o documento firmado).' });
     const { data, error } = await supabase.from('proceso_inscripciones').insert({
       name: nombre, email: correo, phone: s('phone', 40) || null, rut: rut || null,
-      status: 'paid', amount: monto, paid_at: ahora(), payment_note: s('medio', 60) || 'Transferencia',
+      status: 'paid', amount: monto, metodo: 'transferencia', paid_at: ahora(), payment_note: s('medio', 60) || 'Transferencia',
       terms_version: 'manual', terms_accepted_at: ahora(), terms_ip: 'panel',
     }).select('id').single();
     if (error || !data) return volver({ error: `No se pudo crear: ${error?.message ?? ''}` });

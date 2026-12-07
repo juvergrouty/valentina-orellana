@@ -8,7 +8,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import CamposContacto from '../../components/CamposContacto.astro';
 import { supabase } from '../../lib/supabase';
 import { configProceso, esAdmin, cuposProceso } from '../../lib/proceso';
-import { TERMINOS_VERSION, PROCESO_SESIONES, condicionesProceso } from '../../lib/procesoUtils';
+import { TERMINOS_VERSION, PROCESO_SESIONES, PROCESO_CUOTAS, condicionesProceso, valorCuota } from '../../lib/procesoUtils';
 
 const config = await configProceso();
 const admin = await esAdmin(Astro.cookies);
@@ -20,6 +20,9 @@ const { libres, total } = await cuposProceso(config.cupos).catch(() => ({ libres
 const agotado = libres <= 0;
 const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
 const precio = clp(config.precio);
+const precioTransf = clp(config.precioTransferencia);
+const cuota = clp(valorCuota(config.precio));
+const hayTransferencia = !!config.datosTransferencia;
 
 const { data: ajustes } = await supabase.from('settings').select('key, value').in('key', ['recaptcha_site_key', 'proceso_video_url']);
 const ajuste = (k: string) => (ajustes ?? []).find((r: { key: string }) => r.key === k)?.value ?? '';
@@ -45,13 +48,14 @@ const incluye = [
   'Presencial en Las Condes u online, según lo que te acomode.',
 ];
 
-const condiciones = condicionesProceso(precio);
+const condiciones = condicionesProceso(precio, precioTransf, cuota);
 
 const faq = [
+  { q: '¿Cuánto cuesta?', a: `${precioTransf} por transferencia, o ${precio} con tarjeta (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}). La diferencia corresponde al costo del pago con tarjeta en cuotas.` },
   { q: '¿Para quién es?', a: 'Para adultos que quieren trabajar un tema concreto con intensidad y dirección, y prefieren comprometerse con un proceso completo en vez de ir sesión a sesión.' },
   { q: '¿Para quién no es?', a: 'Si estás en una crisis aguda, necesitas atención de urgencia o un tratamiento que requiere psiquiatría en primer lugar, lo conversamos antes y te oriento.' },
   { q: '¿Qué pasa al terminar las 12 sesiones?', a: 'Hacemos una revisión final. Si quieres seguir, continúas con sesiones sueltas al valor vigente, sin horario garantizado.' },
-  { q: '¿Puedo pagar en cuotas?', a: 'Sí, con tarjeta de crédito a través de Flow, según las cuotas que ofrezca tu banco.' },
+  { q: '¿Puedo pagar en cuotas?', a: `Sí: con tarjeta de crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota} a través de Flow.` },
 ];
 
 const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el Proceso con plan claro.');
@@ -75,7 +79,7 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
       <p class="body-text text-[#4a4842] font-normal mb-8">
         Doce semanas de trabajo intensivo y directivo sobre lo que se te repite, con un horario fijo para ti, un plan por etapas y revisiones honestas de cómo vamos.
       </p>
-      <a href="#inscripcion" class="btn-dark text-[10px] py-3.5 px-8">{agotado ? 'Cupos tomados · lista de espera' : `Quiero mi cupo · ${precio}`}</a>
+      <a href="#inscripcion" class="btn-dark text-[10px] py-3.5 px-8">{agotado ? 'Cupos tomados · lista de espera' : 'Quiero mi cupo'}</a>
 
       {(videoEmbed || videoMp4) ? (
         <div class="mt-12 w-full overflow-hidden rounded-[10px] bg-ink" style="aspect-ratio:16/9;">
@@ -141,9 +145,10 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
     <div class="container-site max-w-2xl">
       <p class="label text-stone mb-4">Inscripción</p>
       <div class="divider mb-6"></div>
-      <h2 class="section-title mb-4">{precio}</h2>
+      <h2 class="section-title mb-2">{hayTransferencia ? `${precioTransf} por transferencia` : `${PROCESO_CUOTAS} cuotas de ${cuota}`}</h2>
       <p class="body-text text-[#4a4842] font-normal mb-8">
-        {agotado ? 'Los cupos están tomados en este momento.' : `Quedan ${libres} de ${total} ${total === 1 ? 'cupo' : 'cupos'}. Un solo pago con Flow; con tarjeta de crédito, en cuotas según tu banco.`}
+        {hayTransferencia ? `o ${precio} con tarjeta, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}. ` : `sin interés con tarjeta de crédito (total ${precio}). `}
+        {agotado ? 'Los cupos están tomados en este momento.' : `Quedan ${libres} de ${total} ${total === 1 ? 'cupo' : 'cupos'}.`}
       </p>
 
       {agotado ? (
@@ -178,6 +183,20 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
               </label>
             </div>
 
+            {hayTransferencia && (
+              <fieldset>
+                <legend class="label text-stone block mb-3">¿Cómo quieres pagar?</legend>
+                <label class="flex items-start gap-3 font-body text-sm text-ink mb-3">
+                  <input type="radio" name="metodo" value="flow" checked class="mt-1" />
+                  <span><strong>Tarjeta · {precio}</strong><br /><span class="text-stone">Con crédito, hasta {PROCESO_CUOTAS} cuotas sin interés de {cuota}. Pago inmediato con Flow.</span></span>
+                </label>
+                <label class="flex items-start gap-3 font-body text-sm text-ink">
+                  <input type="radio" name="metodo" value="transferencia" class="mt-1" />
+                  <span><strong>Transferencia · {precioTransf}</strong><br /><span class="text-stone">Reservo tu cupo 48 horas y te envío los datos por correo.</span></span>
+                </label>
+              </fieldset>
+            )}
+
             <details class="border border-dust p-4">
               <summary class="font-body text-sm text-ink cursor-pointer">Condiciones del proceso (léelas antes de pagar)</summary>
               <ul class="mt-4 space-y-3">
@@ -192,14 +211,20 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
             </label>
 
             <div>
-              <button type="submit" class="btn-dark text-[10px] py-3.5 px-8">Pagar mi cupo · {precio}</button>
+              <button type="submit" id="proceso-boton" class="btn-dark text-[10px] py-3.5 px-8">Pagar con tarjeta · {precio}</button>
               <p id="proceso-status" class="font-body text-sm text-stone mt-4 hidden" role="status"></p>
               <p class="font-body text-[11px] text-stone mt-4">
-                El pago se hace con Flow (débito y crédito).
+                El pago con tarjeta se hace con Flow (débito y crédito).
                 {recaptchaSiteKey && <Fragment> Protegido por reCAPTCHA de Google: aplican su <a href="https://policies.google.com/privacy" target="_blank" rel="noopener" class="underline underline-offset-2">Política de privacidad</a> y sus <a href="https://policies.google.com/terms" target="_blank" rel="noopener" class="underline underline-offset-2">Términos</a>.</Fragment>}
               </p>
             </div>
           </form>
+          <div id="proceso-transferencia" class="hidden">
+            <p class="font-heading font-light text-xl text-ink mb-4">Tu cupo está reservado por 48 horas</p>
+            <p class="body-text mb-4">Para confirmarlo, transfiere <strong id="pt-monto"></strong> a estos datos (también te los envié por correo):</p>
+            <p id="pt-datos" class="font-body text-sm text-ink bg-warm border border-dust p-4 mb-4" style="white-space:pre-line;"></p>
+            <p class="body-text">Cuando la reciba te confirmo y te escribo para fijar tu horario semanal.</p>
+          </div>
         </div>
       )}
       <p class="font-body text-sm font-light text-stone mt-6">
@@ -211,9 +236,9 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
   <CamposContacto />
 </BaseLayout>
 
-<script is:inline define:vars={{ recaptchaSiteKey, terminos: TERMINOS_VERSION, valor: config.precio }}>
+<script is:inline define:vars={{ recaptchaSiteKey, terminos: TERMINOS_VERSION, valor: config.precio, textoTarjeta: `Pagar con tarjeta · ${precio}`, textoTransf: `Reservar y pagar por transferencia · ${precioTransf}` }}>
   window.__RECAPTCHA_SITE_KEY__ = recaptchaSiteKey;
-  window.__PROCESO__ = { terminos: terminos, valor: valor };
+  window.__PROCESO__ = { terminos: terminos, valor: valor, textoTarjeta: textoTarjeta, textoTransf: textoTransf };
   try { (window.dataLayer = window.dataLayer || []).push({ event: 'proceso_ver', value: valor, currency: 'CLP' }); } catch (e) {}
 </script>
 
@@ -222,9 +247,13 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
   const form = document.getElementById('proceso-form') as HTMLFormElement | null;
   const status = document.getElementById('proceso-status');
   const button = form?.querySelector('button[type="submit"]') as HTMLButtonElement | null;
-  const textoBoton = button?.textContent ?? '';
+
   const abiertoEn = Date.now();
-  const cfg = w.__PROCESO__ as { terminos: string; valor: number };
+  const cfg = w.__PROCESO__ as { terminos: string; valor: number; textoTarjeta: string; textoTransf: string };
+  const metodoActual = () => (form?.querySelector('input[name="metodo"]:checked') as HTMLInputElement | null)?.value === 'transferencia' ? 'transferencia' : 'flow';
+  form?.querySelectorAll('input[name="metodo"]').forEach((r) => r.addEventListener('change', () => {
+    if (button) button.textContent = metodoActual() === 'transferencia' ? cfg.textoTransf : cfg.textoTarjeta;
+  }));
   const rutInput = document.getElementById('p-rut') as HTMLInputElement | null;
   const sinRut = document.getElementById('p-sin-rut') as HTMLInputElement | null;
   sinRut?.addEventListener('change', () => { if (rutInput) { rutInput.disabled = sinRut.checked; if (sinRut.checked) rutInput.value = ''; } });
@@ -264,9 +293,11 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
     if (!rut && !sinRut?.checked) { mostrar('Escribe tu RUT para la boleta, o marca «No tengo RUT chileno».'); rutInput?.focus(); return; }
     if (!acepta) { mostrar('Para continuar, lee y acepta las condiciones del proceso.'); return; }
 
+    const metodo = metodoActual();
+    const textoBoton = button.textContent ?? '';
     button.disabled = true;
     button.textContent = 'Procesando…';
-    mostrar('Preparando el pago…');
+    mostrar(metodo === 'transferencia' ? 'Reservando tu cupo…' : 'Preparando el pago…');
     push({ event: 'proceso_inscripcion_iniciada', value: cfg.valor, currency: 'CLP' });
 
     let recaptchaToken = '';
@@ -290,12 +321,21 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: nombre, email: correo, phone: telefono, rut, sin_rut: sinRut?.checked === true,
-          acepta, terms_version: cfg.terminos,
+          acepta, terms_version: cfg.terminos, metodo,
           website: String(data.get('website') ?? ''), t: Date.now() - abiertoEn,
           recaptcha_token: recaptchaToken, origen,
         }),
       });
       const r = await res.json().catch(() => ({}));
+      if (r.ok && r.transferencia) {
+        const fmt = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 });
+        const monto = document.getElementById('pt-monto'); if (monto) monto.textContent = fmt.format(r.monto);
+        const datos = document.getElementById('pt-datos'); if (datos) datos.textContent = r.datos;
+        form.classList.add('hidden');
+        document.getElementById('proceso-transferencia')?.classList.remove('hidden');
+        push({ event: 'proceso_transferencia_reservada', value: r.monto, currency: 'CLP' });
+        return;
+      }
       if (r.ok && r.checkoutUrl) {
         mostrar('Te llevo a Flow para pagar…');
         window.location.href = r.checkoutUrl;

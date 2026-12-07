@@ -20,13 +20,15 @@ import { sendProcesoConfirmation, sendProcesoAdminNotification, ADMIN_EMAIL_FALL
 import { logInfo, logWarn, logError } from './logger';
 import { COOKIE_ADMIN, tokenAdminValido, tokenRevocado } from './adminSession';
 import {
-  PROCESO_EXPIRA_MS, PROCESO_PRECIO_DEFECTO, PROCESO_CUPOS_DEFECTO,
+  PROCESO_EXPIRA_MS, PROCESO_EXPIRA_TRANSFERENCIA_MS, PROCESO_PRECIO_DEFECTO, PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, PROCESO_CUPOS_DEFECTO, valorCuota,
   idDesdeOrdenProceso, enteroSetting, cuposLibres, condicionesProceso, TERMINOS_VERSION,
 } from './procesoUtils';
 
 export const SETTING_ACTIVO = 'proceso_activo';
 export const SETTING_CUPOS = 'proceso_cupos';
 export const SETTING_PRECIO = 'proceso_precio';
+export const SETTING_PRECIO_TRANSFERENCIA = 'proceso_precio_transferencia';
+export const SETTING_DATOS_TRANSFERENCIA = 'proceso_datos_transferencia';
 export const COOKIE_PAGO_PROCESO = 'vo_proceso_pago';
 
 export interface ProcesoInscripcion {
@@ -37,6 +39,7 @@ export interface ProcesoInscripcion {
   rut: string | null;
   status: 'pending_payment' | 'paid' | 'finished' | 'cancelled' | 'expired';
   amount: number;
+  metodo: 'flow' | 'transferencia';
   flow_token: string | null;
   flow_order: string | null;
   paid_at: string | null;
@@ -72,55 +75,65 @@ export async function flowBaseDesdeSettings(): Promise<string | undefined> {
   return data?.value === 'production' ? FLOW_URLS.production : data?.value === 'sandbox' ? FLOW_URLS.sandbox : undefined;
 }
 
+export const correoAdminProceso = () => correoAdmin();
+
 async function correoAdmin(): Promise<string> {
   const { data } = await supabase.from('settings').select('value').eq('key', 'notification_email').maybeSingle();
   return data?.value || ADMIN_EMAIL_FALLBACK;
 }
 
-export interface ConfigProceso { activo: boolean; cupos: number; precio: number }
+export interface ConfigProceso { activo: boolean; cupos: number; precio: number; precioTransferencia: number; datosTransferencia: string }
 
 /** Interruptor, cupos y precio (settings). Si falla la base, queda apagado. */
 export async function configProceso(): Promise<ConfigProceso> {
   try {
-    const { data } = await supabase.from('settings').select('key, value').in('key', [SETTING_ACTIVO, SETTING_CUPOS, SETTING_PRECIO]);
+    const { data } = await supabase.from('settings').select('key, value').in('key', [SETTING_ACTIVO, SETTING_CUPOS, SETTING_PRECIO, SETTING_PRECIO_TRANSFERENCIA, SETTING_DATOS_TRANSFERENCIA]);
     const v = new Map((data ?? []).map((r: { key: string; value: string | null }) => [r.key, r.value]));
     return {
       activo: v.get(SETTING_ACTIVO) === 'true',
       cupos:  enteroSetting(v.get(SETTING_CUPOS), PROCESO_CUPOS_DEFECTO, 1, 20),
       precio: enteroSetting(v.get(SETTING_PRECIO), PROCESO_PRECIO_DEFECTO, 1000, 50_000_000),
+      precioTransferencia: enteroSetting(v.get(SETTING_PRECIO_TRANSFERENCIA), PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, 1000, 50_000_000),
+      datosTransferencia: String(v.get(SETTING_DATOS_TRANSFERENCIA) ?? '').trim(),
     };
   } catch {
-    return { activo: false, cupos: PROCESO_CUPOS_DEFECTO, precio: PROCESO_PRECIO_DEFECTO };
+    return { activo: false, cupos: PROCESO_CUPOS_DEFECTO, precio: PROCESO_PRECIO_DEFECTO, precioTransferencia: PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, datosTransferencia: '' };
   }
 }
 
-/** Vence los pagos pendientes de más de 30 min (se hace al pasar; no hay cron). */
+/** Vence los pagos pendientes: tarjeta a los 30 min, transferencia a las 48 h
+ *  (se hace al pasar; no hay cron). */
 export async function expirarPendientesProceso(): Promise<void> {
-  const corte = new Date(Date.now() - PROCESO_EXPIRA_MS).toISOString();
-  const { error } = await supabase.from('proceso_inscripciones').update({ status: 'expired', updated_at: new Date().toISOString() })
-    .eq('status', 'pending_payment').lt('created_at', corte);
-  if (error) console.warn('[proceso] no se pudieron vencer pendientes:', error.message);
+  const ahora = new Date().toISOString();
+  for (const [metodo, ms] of [['flow', PROCESO_EXPIRA_MS], ['transferencia', PROCESO_EXPIRA_TRANSFERENCIA_MS]] as const) {
+    const corte = new Date(Date.now() - ms).toISOString();
+    const { error } = await supabase.from('proceso_inscripciones').update({ status: 'expired', updated_at: ahora })
+      .eq('status', 'pending_payment').eq('metodo', metodo).lt('created_at', corte);
+    if (error) console.warn('[proceso] no se pudieron vencer pendientes:', error.message);
+  }
 }
 
 /** Cupos ocupados: procesos en curso + pagos pendientes de menos de 30 min. */
 export async function cuposProceso(cupos?: number): Promise<{ ocupados: number; libres: number; total: number }> {
   const total = cupos ?? (await configProceso()).cupos;
   const corte = new Date(Date.now() - PROCESO_EXPIRA_MS).toISOString();
+  const corteTransf = new Date(Date.now() - PROCESO_EXPIRA_TRANSFERENCIA_MS).toISOString();
   const { count, error } = await supabase.from('proceso_inscripciones').select('id', { count: 'exact', head: true })
-    .or(`status.eq.paid,and(status.eq.pending_payment,created_at.gte."${corte}")`);
+    .or(`status.eq.paid,and(status.eq.pending_payment,metodo.eq.flow,created_at.gte."${corte}"),and(status.eq.pending_payment,metodo.eq.transferencia,created_at.gte."${corteTransf}")`);
   if (error) throw new Error(error.message);
   const ocupados = count ?? 0;
   return { ocupados, libres: cuposLibres(total, ocupados), total };
 }
 
-function datosCorreo(i: ProcesoInscripcion): ProcesoEmailData {
-  const clp = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(i.amount);
+async function datosCorreo(i: ProcesoInscripcion): Promise<ProcesoEmailData> {
+  const fmt = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+  const cfg = await configProceso();
   const aceptadas = new Date(i.terms_accepted_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' });
   // Solo se copian las condiciones vigentes si son las mismas que aceptó (misma versión).
   const mismas = i.terms_version === TERMINOS_VERSION;
   return {
     inscripcion_id: i.id, name: i.name, email: i.email, phone: i.phone, rut: i.rut, amount: i.amount,
-    condiciones: mismas ? condicionesProceso(clp) : undefined,
+    condiciones: mismas ? condicionesProceso(fmt(cfg.precio), fmt(cfg.precioTransferencia), fmt(valorCuota(cfg.precio))) : undefined,
     terminos: mismas ? `versión ${i.terms_version}, aceptadas el ${aceptadas}` : null,
   };
 }
@@ -144,7 +157,7 @@ export async function enviarConfirmacionProceso(id: string, opts: { forzar?: boo
   }
   let res: { sent: boolean; reason?: string };
   try {
-    res = await sendProcesoConfirmation(datosCorreo(insc), opts.forzar ? {} : { idempotencyKey: `proceso-confirmacion-${id}` });
+    res = await sendProcesoConfirmation(await datosCorreo(insc), opts.forzar ? {} : { idempotencyKey: `proceso-confirmacion-${id}` });
   } catch (e) {
     res = { sent: false, reason: e instanceof Error ? e.message : String(e) };
   }
@@ -158,7 +171,7 @@ export async function enviarConfirmacionProceso(id: string, opts: { forzar?: boo
   if (opts.avisarAdmin) {
     try {
       const { ocupados, total } = await cuposProceso();
-      await sendProcesoAdminNotification({ ...datosCorreo(insc), cupos: `${ocupados} de ${total} ocupados` }, await correoAdmin(), { idempotencyKey: `proceso-admin-${id}` });
+      await sendProcesoAdminNotification({ ...(await datosCorreo(insc)), cupos: `${ocupados} de ${total} ocupados` }, await correoAdmin(), { idempotencyKey: `proceso-admin-${id}` });
     } catch (e) {
       await logWarn('proceso/aviso-admin', 'No se pudo enviar el aviso de Proceso pagado a Valentina', { inscripcionId: id, error: e instanceof Error ? e.message : String(e) });
     }

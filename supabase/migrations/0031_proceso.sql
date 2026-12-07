@@ -23,6 +23,9 @@ create table if not exists public.proceso_inscripciones (
   status                text not null default 'pending_payment'
                         check (status in ('pending_payment', 'paid', 'finished', 'cancelled', 'expired')),
   amount                integer not null check (amount >= 0),
+  -- Medio elegido: 'flow' (tarjeta, hasta 6 cuotas) o 'transferencia' (precio menor;
+  -- el cupo se guarda 48 h esperando la transferencia y se confirma a mano).
+  metodo                text not null default 'flow' check (metodo in ('flow', 'transferencia')),
   flow_token            text unique,
   flow_order            text,
   paid_at               timestamptz,
@@ -58,5 +61,7 @@ grant select, insert, update, delete on public.proceso_inscripciones to service_
 insert into public.settings (key, value) values
   ('proceso_activo', 'false'),
   ('proceso_cupos',  '2'),
-  ('proceso_precio', '1200000')
+  ('proceso_precio', '1302000'),                 -- con tarjeta (Flow, hasta 6 cuotas sin interés)
+  ('proceso_precio_transferencia', '1200000'),   -- por transferencia
+  ('proceso_datos_transferencia', '')            -- datos bancarios que ve quien elige transferencia
 on conflict (key) do nothing;

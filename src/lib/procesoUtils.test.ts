@@ -78,8 +78,8 @@ test('fechas', () => {
 
 test('condiciones: incluyen el precio y la regla sin devolución', async () => {
   const { condicionesProceso } = await import('./procesoUtils');
-  const c = condicionesProceso('$1.200.000');
-  assert.ok(c[0].includes('$1.200.000'));
+  const c = condicionesProceso('$1.302.000', '$1.200.000', '$217.000');
+  assert.ok(c[0].includes('$1.200.000') && c[0].includes('$1.302.000') && c[0].includes('$217.000'));
   assert.ok(c.some((x) => x.includes('no se devuelve')));
   assert.ok(c.some((x) => x.includes('*4141')));
 });
@@ -101,4 +101,14 @@ test('certificado final con inasistencias', async () => {
   assert.equal(certificadoListo(f(11), ['2027-04-01'], 12), true);
   assert.equal(certificadoListo(f(8), f(4, 20), 12), false); // ninguna realizada después de la 8
   assert.deepEqual(cp(f(11), { 4: 'x', 8: 'y' }, ['2027-04-01']), [12]);
+});
+
+test('transferencia guarda el cupo 48 h; cuota de 6', async () => {
+  const { ocupaCupoProceso: oc, valorCuota } = await import('./procesoUtils');
+  const ahora = Date.parse('2026-12-07T12:00:00Z');
+  const hace = (h: number) => new Date(ahora - h * 3600_000).toISOString();
+  assert.equal(oc({ status: 'pending_payment', metodo: 'transferencia', created_at: hace(30) }, ahora), true);
+  assert.equal(oc({ status: 'pending_payment', metodo: 'transferencia', created_at: hace(49) }, ahora), false);
+  assert.equal(oc({ status: 'pending_payment', metodo: 'flow', created_at: hace(1) }, ahora), false);
+  assert.equal(valorCuota(1_302_000), 217_000);
 });

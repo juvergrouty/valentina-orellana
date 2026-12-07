@@ -59,7 +59,7 @@ const OK_TEXTO: Record<string, string> = {
         Página pública: <span style={`color:${config.activo ? 'var(--green)' : 'var(--stone)'};`}>{config.activo ? 'activada' : 'apagada'}</span>
       </p>
       <p style="font-size:0.78rem;color:var(--stone);margin-top:0.2rem;">
-        {ocupados} de {config.cupos} cupos ocupados · {clp(config.precio)} · recaudado {clp(recaudado)}. Este cobro NO emite boleta automática.
+        {ocupados} de {config.cupos} cupos ocupados · {clp(config.precioTransferencia)} transferencia / {clp(config.precio)} tarjeta · recaudado {clp(recaudado)}. Este cobro NO emite boleta automática.
       </p>
     </div>
     <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
@@ -79,7 +79,7 @@ const OK_TEXTO: Record<string, string> = {
           <p style="font-weight:600;font-size:1rem;">{sel.name} <span class={`badge ${BADGE[sel.status] ?? ''}`}>{ESTADO_PROCESO_LABEL[sel.status as ProcesoEstado] ?? sel.status}</span></p>
           <p style="font-size:0.8rem;color:var(--stone);margin-top:0.25rem;">{sel.email} · {sel.phone ?? 'sin teléfono'} · RUT {sel.rut ?? 'sin RUT chileno'}</p>
           <p style="font-size:0.8rem;color:var(--stone);">
-            {clp(sel.amount)} · {sel.paid_at ? `pagado ${fechaCorta(sel.paid_at)} (${sel.payment_note ?? ''})` : 'sin pago'}{sel.flow_order ? ` · Flow ${sel.flow_order}` : ''}
+            {clp(sel.amount)} · {sel.metodo === 'transferencia' ? 'transferencia' : 'tarjeta (Flow)'} · {sel.paid_at ? `pagado ${fechaCorta(sel.paid_at)} (${sel.payment_note ?? ''})` : sel.metodo === 'transferencia' ? 'esperando la transferencia (cupo reservado 48 h)' : 'sin pago'}{sel.flow_order ? ` · Flow ${sel.flow_order}` : ''}
           </p>
           <p style="font-size:0.75rem;color:var(--stone);">Condiciones {sel.terms_version === 'manual' ? 'aceptadas por escrito (registro manual)' : `v${sel.terms_version} aceptadas ${fechaCorta(sel.terms_accepted_at)}`}</p>
         </div>
@@ -224,7 +224,9 @@ const OK_TEXTO: Record<string, string> = {
         <input type="hidden" name="action" value="ajustes" />
         <p style="font-weight:600;font-size:0.92rem;">Ajustes</p>
         <label style="font-size:0.78rem;">Cupos simultáneos<input type="number" name="cupos" min="1" max="20" value={config.cupos} required /></label>
-        <label style="font-size:0.78rem;">Valor (CLP)<input type="text" name="precio" inputmode="numeric" value={String(config.precio)} required /></label>
+        <label style="font-size:0.78rem;">Valor con tarjeta (CLP; cuotas de {clp(Math.ceil(config.precio / 6))})<input type="text" name="precio" inputmode="numeric" value={String(config.precio)} required /></label>
+        <label style="font-size:0.78rem;">Valor por transferencia (CLP)<input type="text" name="precio_transferencia" inputmode="numeric" value={String(config.precioTransferencia)} required /></label>
+        <label style="font-size:0.78rem;">Datos para transferir (si queda vacío, solo se ofrece tarjeta)<textarea name="datos_transferencia" rows="4" placeholder={'Banco, tipo y número de cuenta, RUT, nombre y correo'}>{config.datosTransferencia}</textarea></label>
         <label style="font-size:0.78rem;">Video de la página (YouTube, Vimeo o .mp4)<input type="text" name="video" value={videoRow?.value ?? ''} placeholder="https://…" /></label>
         <div><button type="submit" class="btn btn-dark btn-sm">Guardar ajustes</button></div>
       </form>
@@ -236,7 +238,7 @@ const OK_TEXTO: Record<string, string> = {
         <input type="email" name="email" placeholder="Correo" required />
         <input type="text" name="phone" placeholder="Teléfono" />
         <input type="text" name="rut" placeholder="RUT (para la boleta)" />
-        <input type="text" name="amount" inputmode="numeric" value={String(config.precio)} required />
+        <input type="text" name="amount" inputmode="numeric" value={String(config.precioTransferencia)} required />
         <input type="text" name="medio" placeholder="Medio (ej. transferencia)" />
         <label style="font-size:0.78rem;display:flex;gap:0.4rem;align-items:flex-start;"><input type="checkbox" name="condiciones" style="width:auto;margin-top:0.2rem;" /> Aceptó por escrito las condiciones (sin devolución) antes de pagar.</label>
         <div><button type="submit" class="btn btn-outline btn-sm">Registrar</button></div>
