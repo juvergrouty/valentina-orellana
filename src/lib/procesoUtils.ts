@@ -141,7 +141,9 @@ export function fechaCL(f: string): string {
  *  confirmación (respaldo ante un contracargo). Si cambian, subir la versión. */
 export function condicionesProceso(precioTarjeta: string, precioTransferencia: string, cuota: string): string[] {
   return [
-    `Valor: ${precioTransferencia} por transferencia, o ${precioTarjeta} con tarjeta a través de Flow (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}). La diferencia corresponde al costo del pago con tarjeta en cuotas.`,
+    precioTarjeta === precioTransferencia
+      ? `Valor: ${precioTarjeta}, por transferencia o con tarjeta a través de Flow (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}).`
+      : `Valor: ${precioTransferencia} por transferencia, o ${precioTarjeta} con tarjeta a través de Flow (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}). La diferencia corresponde al costo del pago con tarjeta en cuotas.`,
     `Si eliges transferencia, tu cupo queda reservado 48 horas; se confirma cuando recibo la transferencia.`,
     'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
     'Si yo no puedo realizar una sesión, la reprogramamos sin costo y el plazo se extiende lo necesario.',
