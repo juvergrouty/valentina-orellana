@@ -71,14 +71,21 @@ export function normalizarSesiones(raw: unknown): string[] {
   return [...new Set(lista)].sort().slice(0, PROCESO_SESIONES);
 }
 
-/** Agrega la fecha de una sesión realizada. Error si ya hay 12, si la fecha se repite o es futura. */
-export function agregarSesion(actuales: unknown, fecha: string, hoy: string): { ok: true; sesiones: string[] } | { ok: false; error: string } {
+/** Agrega una fecha (sesión realizada o inasistencia). `otras` es la otra
+ *  lista: entre las dos no pueden pasar de 12 ni repetir fecha. Nunca futuras. */
+export function agregarSesion(actuales: unknown, fecha: string, hoy: string, otras: unknown = []): { ok: true; sesiones: string[] } | { ok: false; error: string } {
   const lista = normalizarSesiones(actuales);
+  const otra = normalizarSesiones(otras);
   if (!fechaValida(fecha)) return { ok: false, error: 'Fecha inválida.' };
-  if (fecha > hoy) return { ok: false, error: 'Solo se anotan sesiones ya realizadas (la fecha es futura).' };
-  if (lista.includes(fecha)) return { ok: false, error: 'Esa fecha ya está anotada.' };
-  if (lista.length >= PROCESO_SESIONES) return { ok: false, error: 'Ya están las 12 sesiones anotadas.' };
+  if (fecha > hoy) return { ok: false, error: 'Solo se anotan fechas que ya pasaron (la fecha es futura).' };
+  if (lista.includes(fecha) || otra.includes(fecha)) return { ok: false, error: 'Esa fecha ya está anotada.' };
+  if (lista.length + otra.length >= PROCESO_SESIONES) return { ok: false, error: 'Ya están las 12 sesiones del proceso anotadas (realizadas más inasistencias).' };
   return { ok: true, sesiones: [...lista, fecha].sort() };
+}
+
+/** Sesiones usadas del proceso: realizadas + inasistencias (máx. 12). */
+export function sesionesUsadas(sesiones: unknown, faltas: unknown): number {
+  return Math.min(PROCESO_SESIONES, normalizarSesiones(sesiones).length + normalizarSesiones(faltas).length);
 }
 
 export function quitarSesion(actuales: unknown, fecha: string): string[] {
@@ -86,10 +93,18 @@ export function quitarSesion(actuales: unknown, fecha: string): string[] {
 }
 
 /** Certificados que ya corresponde entregar y aún no se marcan como entregados. */
-export function certificadosPendientes(sesiones: unknown, certificados: unknown): number[] {
-  const n = normalizarSesiones(sesiones).length;
+export function certificadosPendientes(sesiones: unknown, certificados: unknown, faltas: unknown = []): number[] {
   const hechos = certificados && typeof certificados === 'object' ? certificados as Record<string, unknown> : {};
-  return HITOS_CERTIFICADO.filter((h) => n >= h && !hechos[String(h)]);
+  return HITOS_CERTIFICADO.filter((h) => certificadoListo(sesiones, faltas, h) && !hechos[String(h)]);
+}
+
+/** ¿Ya se puede emitir el certificado del hito? 4 y 8: con 4 u 8 sesiones
+ *  REALIZADAS. El final (12): con 12 realizadas, o cuando el proceso ya usó
+ *  sus 12 sesiones por inasistencias y hay al menos una realizada después de la 8. */
+export function certificadoListo(sesiones: unknown, faltas: unknown, hito: number): boolean {
+  const n = normalizarSesiones(sesiones).length;
+  if (hito !== PROCESO_SESIONES) return n >= hito;
+  return n >= PROCESO_SESIONES || (sesionesUsadas(sesiones, faltas) >= PROCESO_SESIONES && n > 8);
 }
 
 /** Etapa actual (1, 2 o 3) según sesiones realizadas; 3 al terminar. */
@@ -115,7 +130,8 @@ export function condicionesProceso(precioTexto: string): string[] {
   return [
     `Valor: ${precioTexto} en un solo pago con Flow. Con tarjeta de crédito puedes pagarlo en cuotas, según las condiciones de tu banco.`,
     'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
-    'Si yo no puedo realizar una sesión, la reprogramamos sin costo y el plazo se extiende lo necesario. Los cambios de horario de tu parte se avisan con al menos 24 horas y buscamos otra hora la misma semana, según disponibilidad.',
+    'Si yo no puedo realizar una sesión, la reprogramamos sin costo y el plazo se extiende lo necesario.',
+    'Si no asistes a una sesión, se descuenta de tus 12 sesiones. Si me avisas antes, intento reprogramarla esa misma semana según mi disponibilidad, pero no está garantizado. Una sesión a la que no asististe no aparece en el certificado de atención, porque el certificado solo acredita sesiones realizadas.',
     'Las 12 sesiones se realizan en un plazo máximo de 16 semanas desde la primera sesión.',
     'La psicoterapia no garantiza un resultado: me comprometo con un trabajo serio, con método y con revisiones honestas de cómo vamos.',
     'El seguimiento por WhatsApp es en un día fijo de la semana, con un tiempo acotado de respuesta (10 a 15 minutos), para acompañar lo que estás practicando. No reemplaza las sesiones ni es un canal de urgencia: si estás en crisis, llama al *4141 (gratis, 24/7), al 131 o acude a un servicio de urgencia.',

@@ -8,7 +8,7 @@ import { supabase } from '../../lib/supabase';
 import { configProceso, expirarPendientesProceso, type ProcesoInscripcion } from '../../lib/proceso';
 import {
   ESTADO_PROCESO_LABEL, PROCESO_SESIONES, HITOS_CERTIFICADO, GLOSA_BOLETA, ocupaCupoProceso,
-  normalizarSesiones, certificadosPendientes, etapaActual, fechaCL, type ProcesoEstado,
+  normalizarSesiones, certificadosPendientes, certificadoListo, etapaActual, fechaCL, sesionesUsadas, type ProcesoEstado,
 } from '../../lib/procesoUtils';
 import { todayCL } from '../../lib/dateUtils';
 import { RUT_EXTRANJERO_SII } from '../../lib/rut';
@@ -30,6 +30,8 @@ const recaudado = lista.filter((i) => i.paid_at && i.status !== 'expired').reduc
 const { data: videoRow } = await supabase.from('settings').select('value').eq('key', 'proceso_video_url').maybeSingle();
 const sel = verId ? lista.find((i) => i.id === verId) ?? null : null;
 const selSesiones = sel ? normalizarSesiones(sel.sesiones) : [];
+const selFaltas = sel ? normalizarSesiones(sel.faltas) : [];
+const selUsadas = sel ? sesionesUsadas(sel.sesiones, sel.faltas) : 0;
 const selCerts = (sel?.certificados && typeof sel.certificados === 'object' ? sel.certificados : {}) as Record<string, string>;
 
 const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
@@ -38,7 +40,7 @@ const BADGE: Record<string, string> = { paid: 'badge-confirmed', finished: 'badg
 const OK_TEXTO: Record<string, string> = {
   activar: '✓ Sección activada: /proceso ya es visible para el público.', desactivar: '✓ Sección apagada: el público ve un 404.',
   ajustes: '✓ Ajustes guardados.', creada: '✓ Proceso registrado.', pagada: '✓ Marcado como pagado y confirmación enviada.',
-  boleta: '✓ Boleta anotada.', sesion: '✓ Sesión anotada.', sesion_quitada: '✓ Sesión quitada.', certificado: '✓ Certificado marcado como entregado.',
+  boleta: '✓ Boleta anotada.', sesion: '✓ Sesión anotada.', falta: '✓ Inasistencia anotada (se descuenta y no va en el certificado).', falta_quitada: '✓ Inasistencia quitada.', sesion_quitada: '✓ Sesión quitada.', certificado: '✓ Certificado marcado como entregado.',
   nota: '✓ Nota guardada.', terminado: '✓ Proceso terminado: el cupo quedó libre.', cancelada: '✓ Cancelado: el cupo quedó libre (sin devolución).', reenviada: '✓ Confirmación reenviada.',
 };
 ---
@@ -101,7 +103,7 @@ const OK_TEXTO: Record<string, string> = {
 
       {sel.paid_at && (
         <div style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--dust, #e5e0d8);">
-          <p style="font-weight:600;font-size:0.88rem;margin-bottom:0.4rem;">2. Sesiones realizadas: {selSesiones.length} de {PROCESO_SESIONES} · etapa {etapaActual(selSesiones)}</p>
+          <p style="font-weight:600;font-size:0.88rem;margin-bottom:0.4rem;">2. Sesiones usadas: {selUsadas} de {PROCESO_SESIONES} ({selSesiones.length} realizadas{selFaltas.length ? `, ${selFaltas.length} ${selFaltas.length === 1 ? 'inasistencia' : 'inasistencias'}` : ''}) · etapa {etapaActual(selSesiones)}</p>
           {selSesiones.length > 0 && (
             <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.6rem;">
               {selSesiones.map((f, n) => (
@@ -112,11 +114,23 @@ const OK_TEXTO: Record<string, string> = {
               ))}
             </div>
           )}
-          {sel.status === 'paid' && selSesiones.length < PROCESO_SESIONES && (
+          {selFaltas.length > 0 && (
+            <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.6rem;align-items:center;">
+              <span style="font-size:0.75rem;color:var(--stone);">Inasistencias:</span>
+              {selFaltas.map((f) => (
+                <form method="POST" action="/api/admin/proceso" style="margin:0;" onsubmit="return confirm('¿Quitar esta inasistencia?')">
+                  <input type="hidden" name="action" value="falta_quitar" /><input type="hidden" name="id" value={sel.id} /><input type="hidden" name="fecha" value={f} />
+                  <button type="submit" title="Quitar" style="font-size:0.75rem;padding:0.25rem 0.6rem;border-radius:99px;border:1px dashed #a23b2c;background:#fff;color:#a23b2c;cursor:pointer;">{fechaCL(f)} ✕</button>
+                </form>
+              ))}
+            </div>
+          )}
+          {sel.status === 'paid' && selUsadas < PROCESO_SESIONES && (
             <form method="POST" action="/api/admin/proceso" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
-              <input type="hidden" name="action" value="sesion_agregar" /><input type="hidden" name="id" value={sel.id} />
+              <input type="hidden" name="id" value={sel.id} />
               <input type="date" name="fecha" value={todayCL()} max={todayCL()} required />
-              <button type="submit" class="btn btn-dark btn-sm">+ Anotar sesión realizada</button>
+              <button type="submit" name="action" value="sesion_agregar" class="btn btn-dark btn-sm">+ Sesión realizada</button>
+              <button type="submit" name="action" value="falta_agregar" class="btn btn-outline btn-sm" onclick="return confirm('¿Anotar inasistencia? Se descuenta de las 12 y no aparece en el certificado.')">No asistió</button>
             </form>
           )}
         </div>
@@ -127,7 +141,7 @@ const OK_TEXTO: Record<string, string> = {
           <p style="font-weight:600;font-size:0.88rem;margin-bottom:0.4rem;">3. Certificados de atención</p>
           <div style="display:flex;flex-direction:column;gap:0.45rem;">
             {HITOS_CERTIFICADO.map((h) => {
-              const listo = selSesiones.length >= h;
+              const listo = certificadoListo(sel.sesiones, sel.faltas, h);
               return (
                 <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;font-size:0.82rem;">
                   <span style="min-width:7.5rem;">Sesión {h}:</span>
@@ -180,10 +194,10 @@ const OK_TEXTO: Record<string, string> = {
             <thead><tr><th>Persona</th><th>Estado</th><th>Pago</th><th>Boleta</th><th>Sesiones</th><th>Pendiente</th><th></th></tr></thead>
             <tbody>
               {visibles.map((i) => {
-                const ses = normalizarSesiones(i.sesiones).length;
+                const ses = sesionesUsadas(i.sesiones, i.faltas);
                 const pend = [
                   i.paid_at && !i.boleta_folio && i.status !== 'cancelled' ? 'boleta' : '',
-                  ...certificadosPendientes(i.sesiones, i.certificados).map((h) => `certificado ${h}`),
+                  ...certificadosPendientes(i.sesiones, i.certificados, i.faltas).map((h) => `certificado ${h}`),
                 ].filter(Boolean).join(', ');
                 return (
                   <tr>

@@ -48,6 +48,7 @@ export interface ProcesoInscripcion {
   boleta_folio: string | null;
   boleta_fecha: string | null;
   sesiones: unknown;
+  faltas: unknown;
   certificados: unknown;
   admin_note: string | null;
   origen: unknown;

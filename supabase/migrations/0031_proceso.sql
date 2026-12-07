@@ -37,6 +37,9 @@ create table if not exists public.proceso_inscripciones (
   boleta_fecha          date,
   -- Fechas reales de las sesiones realizadas ("YYYY-MM-DD"), para los certificados.
   sesiones              jsonb not null default '[]'::jsonb,
+  -- Inasistencias ("YYYY-MM-DD"): se descuentan de las 12 sesiones pero NUNCA
+  -- aparecen en el certificado (que solo acredita sesiones realizadas).
+  faltas                jsonb not null default '[]'::jsonb,
   -- Certificados de atención entregados: {"4": "2027-01-10", "8": …, "12": …}
   certificados          jsonb not null default '{}'::jsonb,
   admin_note            text,                 -- notas administrativas, nunca clínicas

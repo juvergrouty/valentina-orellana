@@ -95,10 +95,18 @@ export const POST: APIRoute = async ({ request }) => {
     }
     case 'sesion_agregar': {
       if (insc.status !== 'paid') return volver({ error: 'Solo se anotan sesiones en un proceso en curso.' });
-      const r = agregarSesion(insc.sesiones, s('fecha', 10), todayCL());
+      const r = agregarSesion(insc.sesiones, s('fecha', 10), todayCL(), insc.faltas);
       if (!r.ok) return volver({ error: r.error });
       return actualizar({ sesiones: r.sesiones }, 'sesion');
     }
+    case 'falta_agregar': {
+      if (insc.status !== 'paid') return volver({ error: 'Solo se anotan inasistencias en un proceso en curso.' });
+      const r = agregarSesion(insc.faltas, s('fecha', 10), todayCL(), insc.sesiones);
+      if (!r.ok) return volver({ error: r.error });
+      return actualizar({ faltas: r.sesiones }, 'falta', `Inasistencia anotada en el Proceso: ${insc.name}`);
+    }
+    case 'falta_quitar':
+      return actualizar({ faltas: quitarSesion(insc.faltas, s('fecha', 10)) }, 'falta_quitada');
     case 'sesion_quitar':
       return actualizar({ sesiones: quitarSesion(insc.sesiones, s('fecha', 10)) }, 'sesion_quitada');
     case 'certificado': {

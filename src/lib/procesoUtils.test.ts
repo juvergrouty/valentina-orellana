@@ -83,3 +83,22 @@ test('condiciones: incluyen el precio y la regla sin devolución', async () => {
   assert.ok(c.some((x) => x.includes('no se devuelve')));
   assert.ok(c.some((x) => x.includes('*4141')));
 });
+
+test('inasistencias: comparten el tope de 12 con las realizadas y no repiten fecha', async () => {
+  const { agregarSesion: ag, sesionesUsadas } = await import('./procesoUtils');
+  const ses = Array.from({ length: 11 }, (_, i) => `2027-01-${String(i + 1).padStart(2, '0')}`);
+  assert.equal(ag([], '2027-01-05', '2027-02-01', ses).ok, false); // fecha ya es sesión
+  const r = ag([], '2027-01-20', '2027-02-01', ses);
+  assert.ok(r.ok);
+  assert.equal(sesionesUsadas(ses, r.ok ? r.sesiones : []), 12);
+  assert.equal(ag(ses, '2027-01-25', '2027-02-01', ['2027-01-20']).ok, false); // ya van 12
+});
+
+test('certificado final con inasistencias', async () => {
+  const { certificadoListo, certificadosPendientes: cp } = await import('./procesoUtils');
+  const f = (n: number, d = 1) => Array.from({ length: n }, (_, i) => `2027-03-${String(i + d).padStart(2, '0')}`);
+  assert.equal(certificadoListo(f(11), [], 12), false);
+  assert.equal(certificadoListo(f(11), ['2027-04-01'], 12), true);
+  assert.equal(certificadoListo(f(8), f(4, 20), 12), false); // ninguna realizada después de la 8
+  assert.deepEqual(cp(f(11), { 4: 'x', 8: 'y' }, ['2027-04-01']), [12]);
+});

@@ -3,16 +3,16 @@
 // imprimir, firmar y timbrar (Isapre). Usa SOLO las fechas reales anotadas.
 export const prerender = false;
 import { supabase } from '../../../lib/supabase';
-import { sesionesDelCertificado, fechaCL, HITOS_CERTIFICADO } from '../../../lib/procesoUtils';
+import { sesionesDelCertificado, fechaCL, HITOS_CERTIFICADO, certificadoListo } from '../../../lib/procesoUtils';
 import { todayCL } from '../../../lib/dateUtils';
 
 const id = Astro.url.searchParams.get('id') ?? '';
 const hito = Number(Astro.url.searchParams.get('hito'));
 if (!/^[0-9a-f-]{36}$/i.test(id) || !(HITOS_CERTIFICADO as readonly number[]).includes(hito)) return new Response('Datos inválidos', { status: 400 });
-const { data: insc } = await supabase.from('proceso_inscripciones').select('name, rut, sesiones, boleta_folio, boleta_fecha, amount').eq('id', id).maybeSingle();
+const { data: insc } = await supabase.from('proceso_inscripciones').select('name, rut, sesiones, faltas, boleta_folio, boleta_fecha, amount').eq('id', id).maybeSingle();
 if (!insc) return new Response('No encontrado', { status: 404 });
 const fechas = sesionesDelCertificado(insc.sesiones, hito);
-if (fechas.length < hito) return new Response(`Aún no hay ${hito} sesiones anotadas.`, { status: 409 });
+if (!certificadoListo(insc.sesiones, insc.faltas, hito)) return new Response(`Aún no corresponde este certificado (faltan sesiones realizadas).`, { status: 409 });
 const desde = hito === 4 ? 0 : hito === 8 ? 4 : 8;
 const hoy = fechaCL(todayCL());
 ---
@@ -43,7 +43,7 @@ const hoy = fechaCL(todayCL());
     <thead><tr><th>Sesión</th><th>Fecha</th><th>Prestación</th></tr></thead>
     <tbody>
       {fechas.map((f, n) => n >= desde && (
-        <tr><td>{n + 1} de 12</td><td>{fechaCL(f)}</td><td>Psicoterapia individual</td></tr>
+        <tr><td>{n + 1}</td><td>{fechaCL(f)}</td><td>Psicoterapia individual</td></tr>
       ))}
     </tbody>
   </table>
