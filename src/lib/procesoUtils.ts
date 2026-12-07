@@ -147,11 +147,27 @@ export function condicionesProceso(precioTarjeta: string, precioTransferencia: s
     `Si eliges transferencia, tu cupo queda reservado 48 horas; se confirma cuando recibo la transferencia.`,
     'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
     'Si yo no puedo realizar una sesión, la reprogramamos sin costo y el plazo se extiende lo necesario.',
-    'Si no asistes a una sesión, se descuenta de tus 12 sesiones. Si me avisas antes, intento reprogramarla esa misma semana según mi disponibilidad, pero no está garantizado. Una sesión a la que no asististe no aparece en el certificado de atención, porque el certificado solo acredita sesiones realizadas.',
-    'Las 12 sesiones se realizan en un plazo máximo de 16 semanas desde la primera sesión.',
+    'Las 12 sesiones se realizan en 12 semanas, una por semana, en tu horario fijo.',
+    'Reagendar una sesión es excepcional y solo dentro de la misma semana, según mi disponibilidad. Si no puedes venir a la consulta, la sesión se hace online en tu mismo horario.',
+    'Si no asistes a una sesión y no se pudo reagendar en esa semana, se descuenta de tus 12 sesiones. Una sesión a la que no asististe no aparece en el certificado de atención, porque el certificado solo acredita sesiones realizadas.',
     'La psicoterapia no garantiza un resultado: me comprometo con un trabajo serio, con método y con revisiones honestas de cómo vamos.',
     'El seguimiento por WhatsApp es en un día fijo de la semana, con un tiempo acotado de respuesta (10 a 15 minutos), para acompañar lo que estás practicando. No reemplaza las sesiones ni es un canal de urgencia: si estás en crisis, llama al *4141 (gratis, 24/7), al 131 o acude a un servicio de urgencia.',
     'Boleta: recibes una boleta de honorarios por el total el día del pago. Al cierre de cada etapa (sesiones 4, 8 y 12) te entrego un certificado de atención con la fecha de cada sesión realizada. El reembolso depende de tu Isapre o seguro (algunas piden orden médica): consulta tu plan antes de pagar.',
     'Usaré tus datos solo para gestionar tu proceso, tu boleta y tus certificados; nunca para publicidad. Lo que conversemos en sesión es confidencial.',
   ];
+}
+
+/** Datos para transferir que ya están en Configuración → Pagos (los mismos que
+ *  ven los pacientes en /hora y /pagar). Vacío si falta el número de cuenta. */
+export function datosTransferenciaDesdeSitio(tr: Record<string, string | null | undefined>): string {
+  const v = (k: string) => String(tr[k] ?? '').trim();
+  if (!v('transfer_account_number')) return '';
+  return ([
+    ['Titular', v('transfer_account_holder')],
+    ['RUT', v('transfer_rut')],
+    ['Banco', v('transfer_bank_name')],
+    ['Tipo de cuenta', v('transfer_account_type')],
+    ['N° de cuenta', v('transfer_account_number')],
+    ['Correo', v('transfer_email')],
+  ] as const).filter(([, x]) => x).map(([k, x]) => `${k}: ${x}`).join('\n');
 }

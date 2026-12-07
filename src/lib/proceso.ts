@@ -20,7 +20,7 @@ import { sendProcesoConfirmation, sendProcesoAdminNotification, ADMIN_EMAIL_FALL
 import { logInfo, logWarn, logError } from './logger';
 import { COOKIE_ADMIN, tokenAdminValido, tokenRevocado } from './adminSession';
 import {
-  PROCESO_EXPIRA_MS, PROCESO_EXPIRA_TRANSFERENCIA_MS, PROCESO_PRECIO_DEFECTO, PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, PROCESO_CUPOS_DEFECTO,
+  PROCESO_EXPIRA_MS, PROCESO_EXPIRA_TRANSFERENCIA_MS, PROCESO_PRECIO_DEFECTO, PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, PROCESO_CUPOS_DEFECTO, datosTransferenciaDesdeSitio,
   idDesdeOrdenProceso, enteroSetting, cuposLibres, condicionesProceso, TERMINOS_VERSION,
 } from './procesoUtils';
 
@@ -82,22 +82,31 @@ async function correoAdmin(): Promise<string> {
   return data?.value || ADMIN_EMAIL_FALLBACK;
 }
 
-export interface ConfigProceso { activo: boolean; cupos: number; precio: number; precioTransferencia: number; datosTransferencia: string }
+export interface ConfigProceso {
+  activo: boolean; cupos: number; precio: number; precioTransferencia: number;
+  /** Lo que se muestra al paciente: los datos propios del proceso o, si están vacíos, los de Configuración → Pagos. */
+  datosTransferencia: string;
+  /** Solo lo escrito en el panel del proceso (puede estar vacío). */
+  datosTransferenciaPropios: string;
+}
 
 /** Interruptor, cupos y precio (settings). Si falla la base, queda apagado. */
+const CLAVES_TRANSFERENCIA_SITIO = ['transfer_account_holder', 'transfer_rut', 'transfer_bank_name', 'transfer_account_type', 'transfer_account_number', 'transfer_email'];
+
 export async function configProceso(): Promise<ConfigProceso> {
   try {
-    const { data } = await supabase.from('settings').select('key, value').in('key', [SETTING_ACTIVO, SETTING_CUPOS, SETTING_PRECIO, SETTING_PRECIO_TRANSFERENCIA, SETTING_DATOS_TRANSFERENCIA]);
+    const { data } = await supabase.from('settings').select('key, value').in('key', [SETTING_ACTIVO, SETTING_CUPOS, SETTING_PRECIO, SETTING_PRECIO_TRANSFERENCIA, SETTING_DATOS_TRANSFERENCIA, ...CLAVES_TRANSFERENCIA_SITIO]);
     const v = new Map((data ?? []).map((r: { key: string; value: string | null }) => [r.key, r.value]));
     return {
       activo: v.get(SETTING_ACTIVO) === 'true',
       cupos:  enteroSetting(v.get(SETTING_CUPOS), PROCESO_CUPOS_DEFECTO, 1, 20),
       precio: enteroSetting(v.get(SETTING_PRECIO), PROCESO_PRECIO_DEFECTO, 1000, 50_000_000),
       precioTransferencia: enteroSetting(v.get(SETTING_PRECIO_TRANSFERENCIA), PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, 1000, 50_000_000),
-      datosTransferencia: String(v.get(SETTING_DATOS_TRANSFERENCIA) ?? '').trim(),
+      datosTransferencia: String(v.get(SETTING_DATOS_TRANSFERENCIA) ?? '').trim() || datosTransferenciaDesdeSitio(Object.fromEntries(v)),
+      datosTransferenciaPropios: String(v.get(SETTING_DATOS_TRANSFERENCIA) ?? '').trim(),
     };
   } catch {
-    return { activo: false, cupos: PROCESO_CUPOS_DEFECTO, precio: PROCESO_PRECIO_DEFECTO, precioTransferencia: PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, datosTransferencia: '' };
+    return { activo: false, cupos: PROCESO_CUPOS_DEFECTO, precio: PROCESO_PRECIO_DEFECTO, precioTransferencia: PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, datosTransferencia: '', datosTransferenciaPropios: '' };
   }
 }
 

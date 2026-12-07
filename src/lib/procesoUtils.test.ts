@@ -82,6 +82,8 @@ test('condiciones: incluyen el precio y la regla sin devolución', async () => {
   assert.ok(c[0].includes('$1.200.000') && c[0].includes('$1.300.000') && c[0].includes('descuento') && !c[0].includes('costo del pago'));
   assert.ok(c.some((x) => x.includes('no se devuelve')));
   assert.ok(c.some((x) => x.includes('*4141')));
+  assert.ok(c.some((x) => x.includes('12 semanas')) && !c.some((x) => x.includes('16 semanas')));
+  assert.ok(c.some((x) => x.includes('misma semana') && x.includes('online')));
 });
 
 test('inasistencias: comparten el tope de 12 con las realizadas y no repiten fecha', async () => {
@@ -112,4 +114,12 @@ test('transferencia guarda el cupo 48 h; cuota de 6', async () => {
   assert.equal(oc({ status: 'pending_payment', metodo: 'flow', created_at: hace(1) }, ahora), false);
   assert.equal(valorCuota(1_302_000), 217_000);
   assert.equal(valorCuota(1_300_000), 216_667);
+});
+
+test('datos de transferencia desde Configuración → Pagos', async () => {
+  const { datosTransferenciaDesdeSitio: d } = await import('./procesoUtils');
+  assert.equal(d({}), '');
+  assert.equal(d({ transfer_bank_name: 'Banco X' }), '');
+  const t = d({ transfer_account_holder: 'Ana', transfer_bank_name: 'Banco X', transfer_account_number: ' 123 ', transfer_email: '' });
+  assert.equal(t, 'Titular: Ana\nBanco: Banco X\nN° de cuenta: 123');
 });
