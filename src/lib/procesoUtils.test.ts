@@ -75,3 +75,11 @@ test('fechas', () => {
   assert.equal(fechaValida('2028-02-29'), true);
   assert.equal(fechaCL('2027-01-10'), '10-01-2027');
 });
+
+test('condiciones: incluyen el precio y la regla sin devolución', async () => {
+  const { condicionesProceso } = await import('./procesoUtils');
+  const c = condicionesProceso('$1.200.000');
+  assert.ok(c[0].includes('$1.200.000'));
+  assert.ok(c.some((x) => x.includes('no se devuelve')));
+  assert.ok(c.some((x) => x.includes('*4141')));
+});

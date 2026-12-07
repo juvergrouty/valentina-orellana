@@ -1434,6 +1434,8 @@ export interface ProcesoEmailData {
   phone?:         string | null;
   rut?:           string | null;
   amount:         number;
+  condiciones?:   string[];        // copia de lo que aceptó (versión y fecha abajo)
+  terminos?:      string | null;   // "v2026-12-07, aceptadas el …"
 }
 
 export async function sendProcesoConfirmation(data: ProcesoEmailData, opts: { idempotencyKey?: string } = {}): Promise<{ sent: boolean; reason?: string }> {
@@ -1458,7 +1460,11 @@ export async function sendProcesoConfirmation(data: ProcesoEmailData, opts: { id
           3. Al cerrar cada etapa (sesiones 4, 8 y 12) te entrego un certificado de atención con la fecha de cada sesión.
         </div>
         ${p('El seguimiento por WhatsApp es en un día fijo de la semana y no reemplaza la atención de urgencia. Si estás en crisis, llama al *4141 (gratis, 24/7) o al 131.')}
-        ${p('Las condiciones que aceptaste al pagar siguen disponibles si las necesitas: respóndeme este correo y te las reenvío.')}
+        ${data.condiciones?.length ? `
+        <div style="border:1px solid #DDD8CF;padding:1rem 1.25rem;margin-bottom:1.5rem;font-family:'Inter',sans-serif;font-size:0.78rem;color:#4a4842;line-height:1.6;">
+          <strong style="color:#1A1A18;">Condiciones que aceptaste${data.terminos ? ` (${escapeHtml(data.terminos)})` : ''}</strong>
+          <ul style="margin:0.5rem 0 0;padding-left:1.1rem;">${data.condiciones.map((c) => `<li style="margin-bottom:0.35rem;">${escapeHtml(c)}</li>`).join('')}</ul>
+        </div>` : ''}
         <a href="https://wa.me/56972735696"
            style="display:inline-block;border:1px solid #576352;color:#576352;padding:0.65rem 1.3rem;
                   text-decoration:none;font-family:'Inter',sans-serif;font-size:0.75rem;

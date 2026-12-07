@@ -8,7 +8,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import CamposContacto from '../../components/CamposContacto.astro';
 import { supabase } from '../../lib/supabase';
 import { configProceso, esAdmin, cuposProceso } from '../../lib/proceso';
-import { TERMINOS_VERSION, PROCESO_SESIONES } from '../../lib/procesoUtils';
+import { TERMINOS_VERSION, PROCESO_SESIONES, condicionesProceso } from '../../lib/procesoUtils';
 
 const config = await configProceso();
 const admin = await esAdmin(Astro.cookies);
@@ -45,16 +45,7 @@ const incluye = [
   'Presencial en Las Condes u online, según lo que te acomode.',
 ];
 
-const condiciones = [
-  `Valor: ${precio} en un solo pago con Flow. Con tarjeta de crédito puedes pagarlo en cuotas, según las condiciones de tu banco.`,
-  'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
-  'Si yo no puedo realizar una sesión, la reprogramamos sin costo. Los cambios de horario de tu parte se avisan con al menos 24 horas y buscamos otra hora la misma semana, según disponibilidad.',
-  'Las 12 sesiones se realizan en un plazo máximo de 16 semanas desde la primera sesión.',
-  'La psicoterapia no garantiza un resultado: me comprometo con un trabajo serio, con método y con revisiones honestas de cómo vamos.',
-  'El seguimiento por WhatsApp es en un día fijo de la semana, con un tiempo acotado de respuesta (10 a 15 minutos). No es un canal de urgencia: si estás en crisis, llama al *4141 (gratis, 24/7), al 131 o acude a un servicio de urgencia.',
-  'Boleta: recibes una boleta de honorarios por el total el día del pago. Al cierre de cada etapa (sesiones 4, 8 y 12) te entrego un certificado de atención con la fecha de cada sesión. El reembolso depende de tu Isapre o seguro (algunas piden orden médica): consulta tu plan antes de pagar.',
-  'Usaré tus datos solo para gestionar tu proceso, tu boleta y tus certificados. Lo que conversemos en sesión es confidencial.',
-];
+const condiciones = condicionesProceso(precio);
 
 const faq = [
   { q: '¿Para quién es?', a: 'Para adultos que quieren trabajar un tema concreto con intensidad y dirección, y prefieren comprometerse con un proceso completo en vez de ir sesión a sesión.' },

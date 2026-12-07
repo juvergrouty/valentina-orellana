@@ -21,7 +21,7 @@ import { logInfo, logWarn, logError } from './logger';
 import { COOKIE_ADMIN, tokenAdminValido, tokenRevocado } from './adminSession';
 import {
   PROCESO_EXPIRA_MS, PROCESO_PRECIO_DEFECTO, PROCESO_CUPOS_DEFECTO,
-  idDesdeOrdenProceso, enteroSetting, cuposLibres,
+  idDesdeOrdenProceso, enteroSetting, cuposLibres, condicionesProceso, TERMINOS_VERSION,
 } from './procesoUtils';
 
 export const SETTING_ACTIVO = 'proceso_activo';
@@ -113,7 +113,15 @@ export async function cuposProceso(cupos?: number): Promise<{ ocupados: number; 
 }
 
 function datosCorreo(i: ProcesoInscripcion): ProcesoEmailData {
-  return { inscripcion_id: i.id, name: i.name, email: i.email, phone: i.phone, rut: i.rut, amount: i.amount };
+  const clp = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(i.amount);
+  const aceptadas = new Date(i.terms_accepted_at).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' });
+  // Solo se copian las condiciones vigentes si son las mismas que aceptó (misma versión).
+  const mismas = i.terms_version === TERMINOS_VERSION;
+  return {
+    inscripcion_id: i.id, name: i.name, email: i.email, phone: i.phone, rut: i.rut, amount: i.amount,
+    condiciones: mismas ? condicionesProceso(clp) : undefined,
+    terminos: mismas ? `versión ${i.terms_version}, aceptadas el ${aceptadas}` : null,
+  };
 }
 
 /**

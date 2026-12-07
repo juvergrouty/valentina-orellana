@@ -107,3 +107,19 @@ export function sesionesDelCertificado(sesiones: unknown, hito: number): string[
 export function fechaCL(f: string): string {
   return fechaValida(f) ? f.split('-').reverse().join('-') : f;
 }
+
+/** Condiciones que la persona acepta antes de pagar (versión TERMINOS_VERSION).
+ *  Fuente única: se muestran en /proceso y van copiadas en el correo de
+ *  confirmación (respaldo ante un contracargo). Si cambian, subir la versión. */
+export function condicionesProceso(precioTexto: string): string[] {
+  return [
+    `Valor: ${precioTexto} en un solo pago con Flow. Con tarjeta de crédito puedes pagarlo en cuotas, según las condiciones de tu banco.`,
+    'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
+    'Si yo no puedo realizar una sesión, la reprogramamos sin costo y el plazo se extiende lo necesario. Los cambios de horario de tu parte se avisan con al menos 24 horas y buscamos otra hora la misma semana, según disponibilidad.',
+    'Las 12 sesiones se realizan en un plazo máximo de 16 semanas desde la primera sesión.',
+    'La psicoterapia no garantiza un resultado: me comprometo con un trabajo serio, con método y con revisiones honestas de cómo vamos.',
+    'El seguimiento por WhatsApp es en un día fijo de la semana, con un tiempo acotado de respuesta (10 a 15 minutos), para acompañar lo que estás practicando. No reemplaza las sesiones ni es un canal de urgencia: si estás en crisis, llama al *4141 (gratis, 24/7), al 131 o acude a un servicio de urgencia.',
+    'Boleta: recibes una boleta de honorarios por el total el día del pago. Al cierre de cada etapa (sesiones 4, 8 y 12) te entrego un certificado de atención con la fecha de cada sesión realizada. El reembolso depende de tu Isapre o seguro (algunas piden orden médica): consulta tu plan antes de pagar.',
+    'Usaré tus datos solo para gestionar tu proceso, tu boleta y tus certificados; nunca para publicidad. Lo que conversemos en sesión es confidencial.',
+  ];
+}

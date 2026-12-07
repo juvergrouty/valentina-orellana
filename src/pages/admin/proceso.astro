@@ -11,6 +11,7 @@ import {
   normalizarSesiones, certificadosPendientes, etapaActual, fechaCL, type ProcesoEstado,
 } from '../../lib/procesoUtils';
 import { todayCL } from '../../lib/dateUtils';
+import { RUT_EXTRANJERO_SII } from '../../lib/rut';
 
 const p = Astro.url.searchParams;
 const ok = p.get('ok');
@@ -47,6 +48,8 @@ const OK_TEXTO: Record<string, string> = {
   {aviso && <div class="alert-error">⚠ {aviso}</div>}
   {error && <div class="alert-error">⚠ {error}</div>}
   {faltaMigracion && <div class="alert-error">⚠ Falta crear la tabla: ejecuta <code>supabase/migrations/0031_proceso.sql</code> en el SQL Editor de Supabase.</div>}
+
+  {ocupados > config.cupos && <div class="alert-error">⚠ Hay {ocupados} procesos ocupando cupo y tu límite es {config.cupos} (alguien pagó tarde). No le asignes horario hasta decidir: ofrécele una fecha de inicio posterior o resuélvelo con ella.</div>}
 
   <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.25rem;">
     <div>
@@ -86,7 +89,7 @@ const OK_TEXTO: Record<string, string> = {
           <p style="font-weight:600;font-size:0.88rem;margin-bottom:0.4rem;">1. Boleta única por el total</p>
           {sel.boleta_folio
             ? <p style="font-size:0.82rem;">✓ Folio {sel.boleta_folio} del {fechaCL(sel.boleta_fecha ?? '')}</p>
-            : <p style="font-size:0.8rem;color:#a23b2c;margin-bottom:0.5rem;">Pendiente: emítela en el SII el mismo día del pago ({sel.paid_at ? fechaCorta(sel.paid_at).slice(0, 8) : ''}) por {clp(sel.amount)}, glosa «{GLOSA_BOLETA}».</p>}
+            : <p style="font-size:0.8rem;color:#a23b2c;margin-bottom:0.5rem;">Pendiente: emítela en el SII el mismo día del pago ({sel.paid_at ? fechaCorta(sel.paid_at).slice(0, 8) : ''}) por {clp(sel.amount)}, glosa «{GLOSA_BOLETA}».{!sel.rut && ` Sin RUT chileno: el SII indica usar el RUT ${RUT_EXTRANJERO_SII} junto con su nombre.`}</p>}
           <form method="POST" action="/api/admin/proceso" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-top:0.4rem;">
             <input type="hidden" name="action" value="boleta" /><input type="hidden" name="id" value={sel.id} />
             <input type="text" name="folio" placeholder="Folio" value={sel.boleta_folio ?? ''} style="width:8rem;" required />
