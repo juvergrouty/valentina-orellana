@@ -1,0 +1,102 @@
+---
+// /proceso/confirmacion — vuelta desde Flow tras pagar el Proceso con plan claro.
+// El token llega en la cookie vo_proceso_pago (ver /api/proceso/flow-return),
+// nunca en la URL. Si el aviso de Flow aún no llegó, se consulta el estado real
+// aquí mismo (misma función idempotente que el webhook).
+export const prerender = false;
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { supabase } from '../../lib/supabase';
+import { COOKIE_PAGO_PROCESO, procesarPagoProceso, configProceso, type ProcesoInscripcion } from '../../lib/proceso';
+import { logWarn } from '../../lib/logger';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const token = Astro.cookies.get(COOKIE_PAGO_PROCESO)?.value ?? '';
+if (!token) {
+  if ((await configProceso()).activo) return Astro.redirect('/proceso', 302);
+  return Astro.rewrite('/404');
+}
+
+type Estado = 'pagada' | 'pendiente' | 'rechazada' | 'cancelada' | 'error';
+let estado: Estado = 'error';
+const { data: fila } = await supabase.from('proceso_inscripciones').select('*').eq('flow_token', token).maybeSingle();
+let insc = fila as ProcesoInscripcion | null;
+if (insc?.paid_at && (insc.status === 'paid' || insc.status === 'finished')) {
+  estado = 'pagada';
+} else {
+  try {
+    const r = await Promise.race([
+      procesarPagoProceso(token),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Flow lento')), 8000)),
+    ]);
+    insc = r.inscripcion ?? insc;
+    estado = r.resultado === 'pagada' ? 'pagada' : r.resultado === 'pendiente' ? 'pendiente'
+      : r.resultado === 'rechazada' ? 'rechazada' : r.resultado === 'cancelada' ? 'cancelada' : 'error';
+  } catch (e) {
+    await logWarn('proceso/confirmacion-pagina', 'No se pudo consultar el estado del pago del Proceso al volver de Flow', { error: e instanceof Error ? e.message : String(e) });
+    estado = insc ? 'pendiente' : 'error';
+  }
+}
+const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+const pago = estado === 'pagada' && insc ? { transaction_id: insc.id, value: insc.amount } : null;
+const waTexto = encodeURIComponent('Hola Valentina, pagué el Proceso con plan claro y tengo una duda.');
+---
+
+<BaseLayout title={estado === 'pagada' ? 'Pago confirmado' : 'Estado del pago'} noindex>
+  <section class="pt-40 pb-24 md:pt-48 md:pb-32 bg-white">
+    <div class="container-site text-center max-w-xl mx-auto">
+      {estado === 'pagada' ? (
+        <Fragment>
+          <p class="label text-stone mb-4">Pago confirmado</p>
+          <div class="divider mb-6 mx-auto"></div>
+          <h1 class="section-title mb-6">Tu lugar en el proceso está confirmado</h1>
+          <p class="body-text mb-4"><strong>Proceso con plan claro · 12 sesiones</strong>{insc && <Fragment><br />{clp(insc.amount)}</Fragment>}</p>
+          <p class="body-text mb-10">En las próximas 24 horas hábiles te escribo para fijar tu horario semanal y tu primera sesión. Te envié la confirmación a tu correo; si no la ves, revisa spam o promociones.</p>
+        </Fragment>
+      ) : estado === 'pendiente' ? (
+        <Fragment>
+          <p class="label text-stone mb-4">Pago en proceso</p>
+          <div class="divider mb-6 mx-auto"></div>
+          <h1 class="section-title mb-6">Estamos confirmando tu pago</h1>
+          <p class="body-text mb-10">Apenas Flow lo confirme te llegará un correo. Si ya pagaste, no necesitas hacer nada más.</p>
+        </Fragment>
+      ) : estado === 'cancelada' ? (
+        <Fragment>
+          <p class="label text-stone mb-4">Pago recibido</p>
+          <div class="divider mb-6 mx-auto"></div>
+          <h1 class="section-title mb-6">Recibí tu pago, pero tu inscripción no está activa</h1>
+          <p class="body-text mb-10">Tu inscripción se había cancelado antes de completar el pago. Te escribo para resolverlo; si prefieres, escríbeme por WhatsApp.</p>
+        </Fragment>
+      ) : estado === 'rechazada' ? (
+        <Fragment>
+          <p class="label text-stone mb-4">Pago no realizado</p>
+          <div class="divider mb-6 mx-auto"></div>
+          <h1 class="section-title mb-6">El pago no se completó</h1>
+          <p class="body-text mb-10">No se te cobró nada. Puedes intentarlo de nuevo o escribirme y lo vemos.</p>
+        </Fragment>
+      ) : (
+        <Fragment>
+          <p class="label text-stone mb-4">Estado del pago</p>
+          <div class="divider mb-6 mx-auto"></div>
+          <h1 class="section-title mb-6">No pudimos ver el estado de tu pago</h1>
+          <p class="body-text mb-10">Si pagaste, te llegará la confirmación por correo. Si no llega en unos minutos, escríbeme y lo reviso.</p>
+        </Fragment>
+      )}
+      <div class="flex flex-wrap gap-3 justify-center">
+        {estado === 'rechazada' && <a href="/proceso#inscripcion" class="btn-dark text-[10px] py-3 px-6">Intentar de nuevo</a>}
+        <a href={`https://wa.me/56972735696?text=${waTexto}`} target="_blank" rel="noopener noreferrer" class="btn-dark text-[10px] py-3 px-6">Escribir por WhatsApp</a>
+      </div>
+    </div>
+  </section>
+
+  {pago && (
+    <script is:inline define:vars={{ pago }}>
+      try {
+        var k = 'vo_proceso_pago_' + pago.transaction_id;
+        if (!sessionStorage.getItem(k)) {
+          (window.dataLayer = window.dataLayer || []).push({ event: 'proceso_pago_completado', transaction_id: pago.transaction_id, value: pago.value, currency: 'CLP' });
+          sessionStorage.setItem(k, '1');
+        }
+      } catch (e) {}
+    </script>
+  )}
+</BaseLayout>

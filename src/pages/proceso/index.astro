@@ -1,0 +1,322 @@
+---
+// /proceso — página de venta del Proceso con plan claro (7 dic 2026):
+// 12 sesiones de psicoterapia individual, pago completo al inicio por Flow.
+// 404 mientras proceso_activo no sea 'true' (salvo vista previa del panel con
+// ?preview=1). Sección aparte: no crea reservas ni emite boleta automática.
+export const prerender = false;
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import CamposContacto from '../../components/CamposContacto.astro';
+import { supabase } from '../../lib/supabase';
+import { configProceso, esAdmin, cuposProceso } from '../../lib/proceso';
+import { TERMINOS_VERSION, PROCESO_SESIONES } from '../../lib/procesoUtils';
+
+const config = await configProceso();
+const admin = await esAdmin(Astro.cookies);
+const preview = admin && (Astro.url.searchParams.get('preview') === '1' || !config.activo);
+if (!config.activo && !admin) return Astro.rewrite('/404');
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+const { libres, total } = await cuposProceso(config.cupos).catch(() => ({ libres: config.cupos, total: config.cupos }));
+const agotado = libres <= 0;
+const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+const precio = clp(config.precio);
+
+const { data: ajustes } = await supabase.from('settings').select('key, value').in('key', ['recaptcha_site_key', 'proceso_video_url']);
+const ajuste = (k: string) => (ajustes ?? []).find((r: { key: string }) => r.key === k)?.value ?? '';
+const recaptchaSiteKey = ajuste('recaptcha_site_key');
+// Video de la página: link de YouTube/Vimeo o un .mp4 (https). Se carga desde el panel.
+const videoUrl = /^https:\/\//i.test(ajuste('proceso_video_url')) ? ajuste('proceso_video_url') : '';
+const youtube = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/.exec(videoUrl)?.[1];
+const vimeo = /vimeo\.com\/(?:video\/)?(\d+)/.exec(videoUrl)?.[1];
+const videoEmbed = youtube ? `https://www.youtube-nocookie.com/embed/${youtube}?rel=0` : vimeo ? `https://player.vimeo.com/video/${vimeo}` : '';
+const videoMp4 = !videoEmbed && /\.mp4(\?|$)/i.test(videoUrl) ? videoUrl : '';
+
+const etapas = [
+  { n: '01', t: 'Sesiones 1 a 4', s: 'Qué se repite y qué lo mantiene', d: 'La primera sesión dura 90 minutos: revisamos tu historia, lo que ya intentaste y definimos juntos el foco del proceso. Al cerrar la etapa revisamos cómo vamos.' },
+  { n: '02', t: 'Sesiones 5 a 8', s: 'Qué hay que construir', d: 'Trabajamos la forma distinta de responder y la llevas a tu vida real entre sesión y sesión. Al cerrar, nueva revisión de avance.' },
+  { n: '03', t: 'Sesiones 9 a 12', s: 'Sostenerlo sin mí', d: 'Consolidamos lo trabajado, anticipamos recaídas y definimos qué sigue. En la sesión 12 hacemos la revisión final.' },
+];
+
+const incluye = [
+  `${PROCESO_SESIONES} sesiones de psicoterapia individual, una por semana (la primera de 90 minutos y las demás de 50).`,
+  'Tu horario semanal fijo reservado durante todo el proceso.',
+  'Seguimiento por WhatsApp una vez por semana, en un día fijo, para acompañar lo que estás practicando.',
+  'Revisión de avance al cierre de cada etapa (sesiones 4, 8 y 12).',
+  'Presencial en Las Condes u online, según lo que te acomode.',
+];
+
+const condiciones = [
+  `Valor: ${precio} en un solo pago con Flow. Con tarjeta de crédito puedes pagarlo en cuotas, según las condiciones de tu banco.`,
+  'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
+  'Si yo no puedo realizar una sesión, la reprogramamos sin costo. Los cambios de horario de tu parte se avisan con al menos 24 horas y buscamos otra hora la misma semana, según disponibilidad.',
+  'Las 12 sesiones se realizan en un plazo máximo de 16 semanas desde la primera sesión.',
+  'La psicoterapia no garantiza un resultado: me comprometo con un trabajo serio, con método y con revisiones honestas de cómo vamos.',
+  'El seguimiento por WhatsApp es en un día fijo de la semana, con un tiempo acotado de respuesta (10 a 15 minutos). No es un canal de urgencia: si estás en crisis, llama al *4141 (gratis, 24/7), al 131 o acude a un servicio de urgencia.',
+  'Boleta: recibes una boleta de honorarios por el total el día del pago. Al cierre de cada etapa (sesiones 4, 8 y 12) te entrego un certificado de atención con la fecha de cada sesión. El reembolso depende de tu Isapre o seguro (algunas piden orden médica): consulta tu plan antes de pagar.',
+  'Usaré tus datos solo para gestionar tu proceso, tu boleta y tus certificados. Lo que conversemos en sesión es confidencial.',
+];
+
+const faq = [
+  { q: '¿Para quién es?', a: 'Para adultos que quieren trabajar un tema concreto con intensidad y dirección, y prefieren comprometerse con un proceso completo en vez de ir sesión a sesión.' },
+  { q: '¿Para quién no es?', a: 'Si estás en una crisis aguda, necesitas atención de urgencia o un tratamiento que requiere psiquiatría en primer lugar, lo conversamos antes y te oriento.' },
+  { q: '¿Qué pasa al terminar las 12 sesiones?', a: 'Hacemos una revisión final. Si quieres seguir, continúas con sesiones sueltas al valor vigente, sin horario garantizado.' },
+  { q: '¿Puedo pagar en cuotas?', a: 'Sí, con tarjeta de crédito a través de Flow, según las cuotas que ofrezca tu banco.' },
+];
+
+const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el Proceso con plan claro.');
+---
+
+<BaseLayout
+  title="Proceso con plan claro · 12 sesiones"
+  description="12 sesiones de psicoterapia individual con método, etapas y revisión de avance. Presencial en Las Condes u online. Cupos limitados."
+  noindex
+>
+  <section class="bg-sand pt-36 pb-16 md:pt-44 md:pb-24">
+    <div class="container-site max-w-3xl">
+      {preview && (
+        <p class="font-body text-sm text-ink bg-warm border border-dust px-4 py-3 mb-8">
+          Vista previa del panel{!config.activo ? ' (sección apagada: el público ve un 404)' : ''}. Puedes probar la inscripción: en Flow de prueba no se cobra.
+        </p>
+      )}
+      <p class="label text-stone mb-4">Psicoterapia individual · {total} {total === 1 ? 'cupo' : 'cupos'}</p>
+      <div class="divider mb-6"></div>
+      <h1 class="section-title mb-6">Proceso con plan claro</h1>
+      <p class="body-text text-[#4a4842] font-normal mb-8">
+        Doce semanas de trabajo intensivo y directivo sobre lo que se te repite, con un horario fijo para ti, un plan por etapas y revisiones honestas de cómo vamos.
+      </p>
+      <a href="#inscripcion" class="btn-dark text-[10px] py-3.5 px-8">{agotado ? 'Cupos tomados · lista de espera' : `Quiero mi cupo · ${precio}`}</a>
+
+      {(videoEmbed || videoMp4) ? (
+        <div class="mt-12 w-full overflow-hidden rounded-[10px] bg-ink" style="aspect-ratio:16/9;">
+          {videoEmbed
+            ? <iframe src={videoEmbed} title="Video: Proceso con plan claro" class="w-full h-full" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+            : <video src={videoMp4} controls playsinline preload="metadata" class="w-full h-full"></video>}
+        </div>
+      ) : preview && (
+        <div class="mt-12 w-full rounded-[10px] border border-dashed border-stone flex items-center justify-center text-center p-6" style="aspect-ratio:16/9;">
+          <p class="font-body text-sm text-stone">Aquí va tu video. Cárgalo en el panel (Proceso → Video).<br />El público no ve este recuadro.</p>
+        </div>
+      )}
+    </div>
+  </section>
+
+  <section class="bg-white py-16 md:py-24">
+    <div class="container-site grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-16">
+      <div class="md:col-span-5">
+        <p class="label mb-3">Qué incluye</p>
+        <h2 class="section-title">Un proceso completo, no sesiones sueltas</h2>
+      </div>
+      <ul class="md:col-span-7 space-y-4">
+        {incluye.map((s) => (
+          <li class="flex gap-4 border-b border-dust pb-4 body-text text-[#4a4842] font-normal"><span aria-hidden="true" class="text-forest">•</span><span>{s}</span></li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="bg-warm border-y border-dust py-16 md:py-24">
+    <div class="container-site">
+      <p class="label mb-3">Tres etapas</p>
+      <h2 class="section-title mb-10 md:mb-14 max-w-2xl">Cada cuatro semanas revisamos si estás avanzando</h2>
+      <ol class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {etapas.map((e) => (
+          <li class="bg-white border border-dust rounded-[6px] p-7">
+            <p class="font-heading text-3xl text-gold mb-3">{e.n}</p>
+            <p class="label text-stone mb-2">{e.t}</p>
+            <p class="card-title text-xl mb-3">{e.s}</p>
+            <p class="body-sm text-[#55524b] font-normal">{e.d}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <section class="bg-white py-16 md:py-24">
+    <div class="container-site max-w-3xl">
+      <p class="label mb-3">Preguntas frecuentes</p>
+      <h2 class="section-title mb-10">Antes de decidir</h2>
+      <div class="space-y-6">
+        {faq.map((f) => (
+          <div class="border-b border-dust pb-6">
+            <p class="card-title text-lg mb-2">{f.q}</p>
+            <p class="body-sm text-[#55524b] font-normal">{f.a}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section id="inscripcion" class="bg-sand py-16 md:py-24 scroll-mt-24">
+    <div class="container-site max-w-2xl">
+      <p class="label text-stone mb-4">Inscripción</p>
+      <div class="divider mb-6"></div>
+      <h2 class="section-title mb-4">{precio}</h2>
+      <p class="body-text text-[#4a4842] font-normal mb-8">
+        {agotado ? 'Los cupos están tomados en este momento.' : `Quedan ${libres} de ${total} ${total === 1 ? 'cupo' : 'cupos'}. Un solo pago con Flow; con tarjeta de crédito, en cuotas según tu banco.`}
+      </p>
+
+      {agotado ? (
+        <div class="bg-white p-8">
+          <p class="body-text mb-6">Escríbeme si quieres quedar en lista de espera para el próximo cupo.</p>
+          <a href={`https://wa.me/56972735696?text=${waTexto}`} target="_blank" rel="noopener noreferrer" class="btn-dark text-[10px] py-3 px-6">Escribir por WhatsApp</a>
+        </div>
+      ) : (
+        <div class="bg-white p-6 md:p-8">
+          <form id="proceso-form" method="post" class="flex flex-col gap-7" novalidate>
+            <div aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden;">
+              <label for="website">No completar</label>
+              <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+            <div>
+              <label class="label text-stone block mb-2" for="p-nombre">Nombre completo</label>
+              <input id="p-nombre" name="name" type="text" required autocomplete="name" placeholder="Tu nombre y apellido" class="field" />
+            </div>
+            <div>
+              <label class="label text-stone block mb-2" for="p-email">Correo</label>
+              <input id="p-email" name="email" type="email" required autocomplete="email" placeholder="tu@correo.cl" class="field" />
+            </div>
+            <div>
+              <label class="label text-stone block mb-2" for="p-telefono">Teléfono (WhatsApp)</label>
+              <input id="p-telefono" name="phone" type="tel" required autocomplete="tel" data-validar-telefono class="field" />
+            </div>
+            <div>
+              <label class="label text-stone block mb-2" for="p-rut">RUT (para tu boleta)</label>
+              <input id="p-rut" name="rut" type="text" inputmode="text" autocomplete="off" placeholder="12.345.678-9" data-rut class="field" />
+              <label class="flex items-center gap-2 mt-3 font-body text-sm text-stone">
+                <input id="p-sin-rut" type="checkbox" /> No tengo RUT chileno
+              </label>
+            </div>
+
+            <details class="border border-dust p-4">
+              <summary class="font-body text-sm text-ink cursor-pointer">Condiciones del proceso (léelas antes de pagar)</summary>
+              <ul class="mt-4 space-y-3">
+                {condiciones.map((c) => (
+                  <li class="flex gap-3 font-body text-sm text-[#55524b] leading-relaxed"><span aria-hidden="true" class="text-forest">•</span><span>{c}</span></li>
+                ))}
+              </ul>
+            </details>
+            <label class="flex items-start gap-3 font-body text-sm text-ink leading-relaxed">
+              <input id="p-acepta" type="checkbox" required class="mt-1" />
+              <span>Leí y acepto las condiciones del proceso, incluido que el valor no se devuelve si decido dejarlo.</span>
+            </label>
+
+            <div>
+              <button type="submit" class="btn-dark text-[10px] py-3.5 px-8">Pagar mi cupo · {precio}</button>
+              <p id="proceso-status" class="font-body text-sm text-stone mt-4 hidden" role="status"></p>
+              <p class="font-body text-[11px] text-stone mt-4">
+                El pago se hace con Flow (débito y crédito).
+                {recaptchaSiteKey && <Fragment> Protegido por reCAPTCHA de Google: aplican su <a href="https://policies.google.com/privacy" target="_blank" rel="noopener" class="underline underline-offset-2">Política de privacidad</a> y sus <a href="https://policies.google.com/terms" target="_blank" rel="noopener" class="underline underline-offset-2">Términos</a>.</Fragment>}
+              </p>
+            </div>
+          </form>
+        </div>
+      )}
+      <p class="font-body text-sm font-light text-stone mt-6">
+        ¿Prefieres conversarlo antes? <a href={`https://wa.me/56972735696?text=${waTexto}`} target="_blank" rel="noopener noreferrer" class="text-forest underline underline-offset-4 hover:text-gold transition-colors">Escríbeme por WhatsApp</a>.
+      </p>
+    </div>
+  </section>
+
+  <CamposContacto />
+</BaseLayout>
+
+<script is:inline define:vars={{ recaptchaSiteKey, terminos: TERMINOS_VERSION, valor: config.precio }}>
+  window.__RECAPTCHA_SITE_KEY__ = recaptchaSiteKey;
+  window.__PROCESO__ = { terminos: terminos, valor: valor };
+  try { (window.dataLayer = window.dataLayer || []).push({ event: 'proceso_ver', value: valor, currency: 'CLP' }); } catch (e) {}
+</script>
+
+<script>
+  const w = window as any;
+  const form = document.getElementById('proceso-form') as HTMLFormElement | null;
+  const status = document.getElementById('proceso-status');
+  const button = form?.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+  const textoBoton = button?.textContent ?? '';
+  const abiertoEn = Date.now();
+  const cfg = w.__PROCESO__ as { terminos: string; valor: number };
+  const rutInput = document.getElementById('p-rut') as HTMLInputElement | null;
+  const sinRut = document.getElementById('p-sin-rut') as HTMLInputElement | null;
+  sinRut?.addEventListener('change', () => { if (rutInput) { rutInput.disabled = sinRut.checked; if (sinRut.checked) rutInput.value = ''; } });
+
+  const push = (ev: Record<string, unknown>) => { try { (w.dataLayer = w.dataLayer || []).push(ev); } catch (e) { /* sin medición */ } };
+
+  let recaptchaCarga: Promise<void> | null = null;
+  function cargarRecaptcha(): Promise<void> {
+    if (!w.__RECAPTCHA_SITE_KEY__) return Promise.resolve();
+    if (recaptchaCarga) return recaptchaCarga;
+    recaptchaCarga = new Promise<void>((resolve) => {
+      const s = document.createElement('script');
+      s.src = `https://www.google.com/recaptcha/api.js?render=${encodeURIComponent(w.__RECAPTCHA_SITE_KEY__)}`;
+      s.async = true; s.onload = () => resolve(); s.onerror = () => resolve();
+      document.head.appendChild(s);
+    });
+    return recaptchaCarga;
+  }
+  form?.addEventListener('focusin', () => { cargarRecaptcha(); }, { once: true });
+
+  function mostrar(texto: string) {
+    if (!status) return;
+    status.textContent = texto;
+    status.classList.remove('hidden');
+  }
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!button) return;
+    const data = new FormData(form);
+    const nombre = String(data.get('name') ?? '').trim();
+    const correo = String(data.get('email') ?? '').trim();
+    const telefono = w.telefonoDe ? w.telefonoDe(document.getElementById('p-telefono')) : String(data.get('phone') ?? '');
+    const rut = String(rutInput?.value ?? '').trim();
+    const acepta = (document.getElementById('p-acepta') as HTMLInputElement | null)?.checked === true;
+    if (!nombre || !correo || !telefono) { mostrar('Completa tu nombre, correo y teléfono.'); return; }
+    if (!rut && !sinRut?.checked) { mostrar('Escribe tu RUT para la boleta, o marca «No tengo RUT chileno».'); rutInput?.focus(); return; }
+    if (!acepta) { mostrar('Para continuar, lee y acepta las condiciones del proceso.'); return; }
+
+    button.disabled = true;
+    button.textContent = 'Procesando…';
+    mostrar('Preparando el pago…');
+    push({ event: 'proceso_inscripcion_iniciada', value: cfg.valor, currency: 'CLP' });
+
+    let recaptchaToken = '';
+    if (w.__RECAPTCHA_SITE_KEY__) {
+      try {
+        recaptchaToken = await Promise.race([
+          cargarRecaptcha().then(() => new Promise<string>((resolve, reject) => {
+            if (!w.grecaptcha) { resolve(''); return; }
+            w.grecaptcha.ready(() => { w.grecaptcha.execute(w.__RECAPTCHA_SITE_KEY__, { action: 'submit_proceso' }).then(resolve).catch(reject); });
+          })),
+          new Promise<string>((resolve) => setTimeout(() => resolve(''), 8000)),
+        ]);
+      } catch (err) { console.error('[recaptcha]', err); }
+    }
+    let origen = null;
+    try { origen = JSON.parse(localStorage.getItem('vo_origen') || 'null'); } catch (err) { origen = null; }
+
+    try {
+      const res = await fetch('/api/proceso/inscribir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: nombre, email: correo, phone: telefono, rut, sin_rut: sinRut?.checked === true,
+          acepta, terms_version: cfg.terminos,
+          website: String(data.get('website') ?? ''), t: Date.now() - abiertoEn,
+          recaptcha_token: recaptchaToken, origen,
+        }),
+      });
+      const r = await res.json().catch(() => ({}));
+      if (r.ok && r.checkoutUrl) {
+        mostrar('Te llevo a Flow para pagar…');
+        window.location.href = r.checkoutUrl;
+        return;
+      }
+      mostrar(r.error || 'No pudimos completar tu inscripción. Intenta de nuevo o escríbeme por WhatsApp.');
+      const foco = r.campo === 'email' ? 'p-email' : r.campo === 'rut' ? 'p-rut' : r.campo === 'name' ? 'p-nombre' : null;
+      if (foco) (document.getElementById(foco) as HTMLInputElement | null)?.focus();
+    } catch {
+      mostrar('No pudimos conectarnos. Revisa tu conexión e intenta de nuevo, o escríbeme por WhatsApp.');
+    }
+    button.disabled = false;
+    button.textContent = textoBoton;
+  });
+</script>

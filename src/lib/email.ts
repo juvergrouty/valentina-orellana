@@ -1424,6 +1424,97 @@ export async function sendVitrinaAdminNotification(data: VitrinaEmailData & { cu
   return res.error ? { sent: false, reason: res.error.message } : { sent: true };
 }
 
+// ─── Proceso con plan claro (7 dic 2026, ver src/lib/proceso.ts) ────────────
+// Confirmación a la persona que pagó el proceso de 12 sesiones y aviso a
+// Valentina para que emita la boleta única por el total y coordine el horario.
+export interface ProcesoEmailData {
+  inscripcion_id: string;
+  name:           string;
+  email:          string;
+  phone?:         string | null;
+  rut?:           string | null;
+  amount:         number;
+}
+
+export async function sendProcesoConfirmation(data: ProcesoEmailData, opts: { idempotencyKey?: string } = {}): Promise<{ sent: boolean; reason?: string }> {
+  const client = getResend();
+  if (!client) { console.warn('[email] RESEND_API_KEY no configurado — email omitido'); return { sent: false, reason: 'RESEND_API_KEY no configurado' }; }
+  const subject = 'Tu lugar en el Proceso con plan claro está confirmado';
+  const p = (t: string) => `<p style="font-family:'Inter',sans-serif;font-size:0.88rem;color:#1A1A18;line-height:1.65;margin:0 0 1rem;">${t}</p>`;
+  const res = await client.emails.send({
+    from: FROM,
+    replyTo: PATIENT_REPLY_TO,
+    to:   data.email,
+    subject,
+    html: `
+      <div style="font-family:'Georgia',serif;max-width:560px;margin:0 auto;padding:2rem;color:#1A1A18;background:#FAF7F4;">
+        ${LOGO_HEADER}
+        <h1 style="font-size:1.6rem;font-weight:400;margin-bottom:1.25rem;color:#1A1A18;">Tu lugar está confirmado</h1>
+        ${p(`Hola ${escapeHtml(nombreSaludo(data.name))}, recibí tu pago de ${formatCLP(data.amount)} por el Proceso con plan claro: 12 sesiones de psicoterapia individual.`)}
+        <div style="background:#F4F0EC;padding:1.25rem 1.5rem;margin-bottom:1.5rem;font-family:'Inter',sans-serif;font-size:0.85rem;line-height:1.7;">
+          <strong>Lo que sigue</strong><br />
+          1. En las próximas 24 horas hábiles te escribo para fijar tu horario semanal y tu primera sesión (90 minutos).<br />
+          2. Hoy te envío la boleta de honorarios por el total.<br />
+          3. Al cerrar cada etapa (sesiones 4, 8 y 12) te entrego un certificado de atención con la fecha de cada sesión.
+        </div>
+        ${p('El seguimiento por WhatsApp es en un día fijo de la semana y no reemplaza la atención de urgencia. Si estás en crisis, llama al *4141 (gratis, 24/7) o al 131.')}
+        ${p('Las condiciones que aceptaste al pagar siguen disponibles si las necesitas: respóndeme este correo y te las reenvío.')}
+        <a href="https://wa.me/56972735696"
+           style="display:inline-block;border:1px solid #576352;color:#576352;padding:0.65rem 1.3rem;
+                  text-decoration:none;font-family:'Inter',sans-serif;font-size:0.75rem;
+                  letter-spacing:0.1em;text-transform:uppercase;">
+          Escribir por WhatsApp
+        </a>
+        ${CIERRE_PACIENTE}
+      </div>
+    `,
+  }, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined);
+  if ((res.error as { name?: string } | null)?.name === 'invalid_idempotent_request') (res as { error: unknown }).error = null;
+  await logEmail('email/proceso-confirmacion', data.email, subject, !res.error, res.error?.message);
+  return res.error ? { sent: false, reason: res.error.message } : { sent: true };
+}
+
+export async function sendProcesoAdminNotification(data: ProcesoEmailData & { cupos?: string | null }, adminEmail: string, opts: { idempotencyKey?: string } = {}): Promise<{ sent: boolean; reason?: string }> {
+  const client = getResend();
+  if (!client) return { sent: false, reason: 'RESEND_API_KEY no configurado' };
+  const subject = `Proceso con plan claro pagado — ${data.name}`;
+  const fila = (k: string, v: string, fuerte = false) => `
+          <tr><td style="padding:0.35rem 0;color:#6B6860;width:35%;">${k}</td>
+              <td style="padding:0.35rem 0;${fuerte ? 'font-weight:500;' : ''}">${v}</td></tr>`;
+  const res = await client.emails.send({
+    from:    FROM,
+    to:      adminEmail,
+    subject,
+    html: `
+      <div style="font-family:'Inter',sans-serif;max-width:480px;margin:0 auto;padding:1.5rem;color:#1A1A18;background:#FAF7F4;">
+        <h2 style="font-size:1rem;font-weight:600;margin-bottom:1.25rem;border-bottom:2px solid #576352;padding-bottom:0.5rem;">
+          Nuevo Proceso con plan claro pagado
+        </h2>
+        <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+          ${fila('Nombre', escapeHtml(data.name), true)}
+          ${fila('RUT', escapeHtml(data.rut || 'Sin RUT chileno'))}
+          ${fila('Correo', escapeHtml(data.email))}
+          ${fila('Teléfono', escapeHtml(data.phone ?? ''))}
+          ${fila('Monto', `${formatCLP(data.amount)} · pagado`, true)}
+          ${data.cupos ? fila('Cupos', escapeHtml(data.cupos)) : ''}
+        </table>
+        <p style="font-size:0.82rem;line-height:1.6;margin:1.25rem 0 0;">
+          <strong>Hoy:</strong> emite UNA boleta de honorarios por el total, con la glosa «Programa de 12 sesiones de psicoterapia individual», y anota el folio en el panel. Este pago no emite boleta automática.
+        </p>
+        <a href="https://www.valentinaorellana.cl/admin/proceso"
+           style="display:inline-block;margin-top:1.25rem;background:#1A1A18;color:white;
+                  padding:0.6rem 1.2rem;text-decoration:none;font-size:0.72rem;
+                  letter-spacing:0.1em;text-transform:uppercase;">
+          Ver en panel admin
+        </a>
+      </div>
+    `,
+  }, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined);
+  if ((res.error as { name?: string } | null)?.name === 'invalid_idempotent_request') (res as { error: unknown }).error = null;
+  await logEmail('email/proceso-admin', adminEmail, subject, !res.error, res.error?.message);
+  return res.error ? { sent: false, reason: res.error.message } : { sent: true };
+}
+
 // ─── Seguimientos automáticos (18 nov 2026, ver src/lib/seguimientos/) ───────
 // Correo corto y personal, con el texto que aprobó Vale: sin logo ni botón (se lee como un correo
 // de ella), "Un abrazo," y su firma de Gmail + registro (regla del 19 oct). La versión de texto es
