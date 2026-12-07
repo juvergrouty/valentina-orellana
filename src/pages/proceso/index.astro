@@ -8,7 +8,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import CamposContacto from '../../components/CamposContacto.astro';
 import { supabase } from '../../lib/supabase';
 import { configProceso, esAdmin, cuposProceso } from '../../lib/proceso';
-import { TERMINOS_VERSION, PROCESO_SESIONES, PROCESO_CUOTAS, condicionesProceso, valorCuota } from '../../lib/procesoUtils';
+import { TERMINOS_VERSION, PROCESO_SESIONES, PROCESO_CUOTAS, condicionesProceso } from '../../lib/procesoUtils';
 
 const config = await configProceso();
 const admin = await esAdmin(Astro.cookies);
@@ -21,7 +21,6 @@ const agotado = libres <= 0;
 const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
 const precio = clp(config.precio);
 const precioTransf = clp(config.precioTransferencia);
-const cuota = clp(valorCuota(config.precio));
 const hayTransferencia = !!config.datosTransferencia;
 const mismoPrecio = config.precio === config.precioTransferencia;
 
@@ -49,16 +48,16 @@ const incluye = [
   'Presencial en Las Condes u online, según lo que te acomode.',
 ];
 
-const condiciones = condicionesProceso(precio, precioTransf, cuota);
+const condiciones = condicionesProceso(precio, precioTransf);
 
 const faq = [
   { q: '¿Cuánto cuesta?', a: mismoPrecio
-    ? `${precio}, por transferencia o con tarjeta (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}).`
-    : `${precioTransf} por transferencia, o ${precio} con tarjeta (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}). La diferencia corresponde al costo del pago con tarjeta en cuotas.` },
+    ? `${precio}, por transferencia o con tarjeta: el mismo precio al contado o en hasta ${PROCESO_CUOTAS} cuotas sin interés con tarjeta de crédito.`
+    : `${precio}, el mismo precio al contado o en hasta ${PROCESO_CUOTAS} cuotas sin interés con tarjeta de crédito. Si pagas por transferencia tienes un descuento: ${precioTransf}.` },
   { q: '¿Para quién es?', a: 'Para adultos que quieren trabajar un tema concreto con intensidad y dirección, y prefieren comprometerse con un proceso completo en vez de ir sesión a sesión.' },
   { q: '¿Para quién no es?', a: 'Si estás en una crisis aguda, necesitas atención de urgencia o un tratamiento que requiere psiquiatría en primer lugar, lo conversamos antes y te oriento.' },
   { q: '¿Qué pasa al terminar las 12 sesiones?', a: 'Hacemos una revisión final. Si quieres seguir, continúas con sesiones sueltas al valor vigente, sin horario garantizado.' },
-  { q: '¿Puedo pagar en cuotas?', a: `Sí: con tarjeta de crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota} a través de Flow.` },
+  { q: '¿Puedo pagar en cuotas?', a: `Sí: con tarjeta de crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés a través de Flow, al mismo precio que al contado.` },
 ];
 
 const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el Proceso con plan claro.');
@@ -148,10 +147,10 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
     <div class="container-site max-w-2xl">
       <p class="label text-stone mb-4">Inscripción</p>
       <div class="divider mb-6"></div>
-      <h2 class="section-title mb-2">{hayTransferencia && !mismoPrecio ? `${precioTransf} por transferencia` : `${PROCESO_CUOTAS} cuotas de ${cuota}`}</h2>
+      <h2 class="section-title mb-2">{precio}</h2>
       <p class="body-text text-[#4a4842] font-normal mb-8">
-        {hayTransferencia && !mismoPrecio ? `o ${precio} con tarjeta, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}. ` : `sin interés con tarjeta de crédito (total ${precio}${hayTransferencia ? ', o el mismo valor por transferencia' : ''}). `}
-        {agotado ? 'Los cupos están tomados en este momento.' : `Quedan ${libres} de ${total} ${total === 1 ? 'cupo' : 'cupos'}.`}
+        {`Al contado o en hasta ${PROCESO_CUOTAS} cuotas sin interés con tarjeta de crédito. `}{hayTransferencia && !mismoPrecio ? `Si pagas por transferencia tienes un descuento: ${precioTransf}. ` : (hayTransferencia ? 'También puedes pagar por transferencia. ' : '')}
+        {agotado ? 'Los cupos están tomados en este momento.' : `${libres === 1 ? 'Queda' : 'Quedan'} ${libres} de ${total} ${total === 1 ? 'cupo' : 'cupos'}.`}
       </p>
 
       {agotado ? (
@@ -191,11 +190,11 @@ const waTexto = encodeURIComponent('Hola Valentina, tengo una consulta sobre el 
                 <legend class="label text-stone block mb-3">¿Cómo quieres pagar?</legend>
                 <label class="flex items-start gap-3 font-body text-sm text-ink mb-3">
                   <input type="radio" name="metodo" value="flow" checked class="mt-1" />
-                  <span><strong>Tarjeta · {precio}</strong><br /><span class="text-stone">Con crédito, hasta {PROCESO_CUOTAS} cuotas sin interés de {cuota}. Pago inmediato con Flow.</span></span>
+                  <span><strong>Tarjeta · {precio}</strong><br /><span class="text-stone">Al contado o en hasta {PROCESO_CUOTAS} cuotas sin interés con crédito. Pago inmediato con Flow.</span></span>
                 </label>
                 <label class="flex items-start gap-3 font-body text-sm text-ink">
                   <input type="radio" name="metodo" value="transferencia" class="mt-1" />
-                  <span><strong>Transferencia · {precioTransf}</strong><br /><span class="text-stone">Reservo tu cupo 48 horas y te envío los datos por correo.</span></span>
+                  <span><strong>Transferencia · {precioTransf}</strong><br /><span class="text-stone">{!mismoPrecio && `Con descuento de ${clp(config.precio - config.precioTransferencia)}. `}Reservo tu cupo 48 horas y te envío los datos por correo.</span></span>
                 </label>
               </fieldset>
             )}

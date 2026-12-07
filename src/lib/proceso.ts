@@ -20,7 +20,7 @@ import { sendProcesoConfirmation, sendProcesoAdminNotification, ADMIN_EMAIL_FALL
 import { logInfo, logWarn, logError } from './logger';
 import { COOKIE_ADMIN, tokenAdminValido, tokenRevocado } from './adminSession';
 import {
-  PROCESO_EXPIRA_MS, PROCESO_EXPIRA_TRANSFERENCIA_MS, PROCESO_PRECIO_DEFECTO, PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, PROCESO_CUPOS_DEFECTO, valorCuota,
+  PROCESO_EXPIRA_MS, PROCESO_EXPIRA_TRANSFERENCIA_MS, PROCESO_PRECIO_DEFECTO, PROCESO_PRECIO_TRANSFERENCIA_DEFECTO, PROCESO_CUPOS_DEFECTO,
   idDesdeOrdenProceso, enteroSetting, cuposLibres, condicionesProceso, TERMINOS_VERSION,
 } from './procesoUtils';
 
@@ -133,7 +133,7 @@ async function datosCorreo(i: ProcesoInscripcion): Promise<ProcesoEmailData> {
   const mismas = i.terms_version === TERMINOS_VERSION;
   return {
     inscripcion_id: i.id, name: i.name, email: i.email, phone: i.phone, rut: i.rut, amount: i.amount,
-    condiciones: mismas ? condicionesProceso(fmt(cfg.precio), fmt(cfg.precioTransferencia), fmt(valorCuota(cfg.precio))) : undefined,
+    condiciones: mismas ? condicionesProceso(fmt(cfg.precio), fmt(cfg.precioTransferencia)) : undefined,
     terminos: mismas ? `versión ${i.terms_version}, aceptadas el ${aceptadas}` : null,
   };
 }

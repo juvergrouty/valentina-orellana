@@ -61,7 +61,7 @@ grant select, insert, update, delete on public.proceso_inscripciones to service_
 insert into public.settings (key, value) values
   ('proceso_activo', 'false'),
   ('proceso_cupos',  '2'),
-  ('proceso_precio', '1302000'),                 -- con tarjeta (Flow, hasta 6 cuotas sin interés)
+  ('proceso_precio', '1300000'),                 -- con tarjeta (Flow, hasta 6 cuotas sin interés)
   ('proceso_precio_transferencia', '1200000'),   -- por transferencia
   ('proceso_datos_transferencia', '')            -- datos bancarios que ve quien elige transferencia
 on conflict (key) do nothing;

@@ -78,8 +78,8 @@ test('fechas', () => {
 
 test('condiciones: incluyen el precio y la regla sin devolución', async () => {
   const { condicionesProceso } = await import('./procesoUtils');
-  const c = condicionesProceso('$1.302.000', '$1.200.000', '$217.000');
-  assert.ok(c[0].includes('$1.200.000') && c[0].includes('$1.302.000') && c[0].includes('$217.000'));
+  const c = condicionesProceso('$1.300.000', '$1.200.000');
+  assert.ok(c[0].includes('$1.200.000') && c[0].includes('$1.300.000') && c[0].includes('descuento') && !c[0].includes('costo del pago'));
   assert.ok(c.some((x) => x.includes('no se devuelve')));
   assert.ok(c.some((x) => x.includes('*4141')));
 });
@@ -111,4 +111,5 @@ test('transferencia guarda el cupo 48 h; cuota de 6', async () => {
   assert.equal(oc({ status: 'pending_payment', metodo: 'transferencia', created_at: hace(49) }, ahora), false);
   assert.equal(oc({ status: 'pending_payment', metodo: 'flow', created_at: hace(1) }, ahora), false);
   assert.equal(valorCuota(1_302_000), 217_000);
+  assert.equal(valorCuota(1_300_000), 216_667);
 });

@@ -16,7 +16,7 @@ export const ESTADO_PROCESO_LABEL: Record<ProcesoEstado, string> = {
 export const PROCESO_SESIONES = 12;
 /** Sesiones en que se entrega el certificado de atención (fin de cada etapa). */
 export const HITOS_CERTIFICADO = [4, 8, 12] as const;
-export const PROCESO_PRECIO_DEFECTO = 1_302_000;              // con tarjeta: 6 × $217.000
+export const PROCESO_PRECIO_DEFECTO = 1_300_000;              // con tarjeta: al contado o hasta 6 cuotas sin interés
 export const PROCESO_PRECIO_TRANSFERENCIA_DEFECTO = 1_200_000;
 export const PROCESO_CUOTAS = 6;
 export const PROCESO_CUPOS_DEFECTO = 2;
@@ -139,11 +139,11 @@ export function fechaCL(f: string): string {
 /** Condiciones que la persona acepta antes de pagar (versión TERMINOS_VERSION).
  *  Fuente única: se muestran en /proceso y van copiadas en el correo de
  *  confirmación (respaldo ante un contracargo). Si cambian, subir la versión. */
-export function condicionesProceso(precioTarjeta: string, precioTransferencia: string, cuota: string): string[] {
+export function condicionesProceso(precioTarjeta: string, precioTransferencia: string): string[] {
   return [
     precioTarjeta === precioTransferencia
-      ? `Valor: ${precioTarjeta}, por transferencia o con tarjeta a través de Flow (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}).`
-      : `Valor: ${precioTransferencia} por transferencia, o ${precioTarjeta} con tarjeta a través de Flow (con crédito, hasta ${PROCESO_CUOTAS} cuotas sin interés de ${cuota}). La diferencia corresponde al costo del pago con tarjeta en cuotas.`,
+      ? `Valor: ${precioTarjeta}, por transferencia o con tarjeta a través de Flow (el mismo precio al contado o en hasta ${PROCESO_CUOTAS} cuotas sin interés con tarjeta de crédito).`
+      : `Valor: ${precioTarjeta} con tarjeta a través de Flow, el mismo precio al contado o en hasta ${PROCESO_CUOTAS} cuotas sin interés con tarjeta de crédito. Si pagas por transferencia tienes un descuento: ${precioTransferencia}.`,
     `Si eliges transferencia, tu cupo queda reservado 48 horas; se confirma cuando recibo la transferencia.`,
     'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
     'Si yo no puedo realizar una sesión, la reprogramamos sin costo y el plazo se extiende lo necesario.',
