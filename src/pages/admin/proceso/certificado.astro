@@ -1,0 +1,59 @@
+---
+// /admin/proceso/certificado?id=…&hito=4|8|12 — certificado de atención para
+// imprimir, firmar y timbrar (Isapre). Usa SOLO las fechas reales anotadas.
+export const prerender = false;
+import { supabase } from '../../../lib/supabase';
+import { sesionesDelCertificado, fechaCL, HITOS_CERTIFICADO } from '../../../lib/procesoUtils';
+import { todayCL } from '../../../lib/dateUtils';
+
+const id = Astro.url.searchParams.get('id') ?? '';
+const hito = Number(Astro.url.searchParams.get('hito'));
+if (!/^[0-9a-f-]{36}$/i.test(id) || !(HITOS_CERTIFICADO as readonly number[]).includes(hito)) return new Response('Datos inválidos', { status: 400 });
+const { data: insc } = await supabase.from('proceso_inscripciones').select('name, rut, sesiones, boleta_folio, boleta_fecha, amount').eq('id', id).maybeSingle();
+if (!insc) return new Response('No encontrado', { status: 404 });
+const fechas = sesionesDelCertificado(insc.sesiones, hito);
+if (fechas.length < hito) return new Response(`Aún no hay ${hito} sesiones anotadas.`, { status: 409 });
+const desde = hito === 4 ? 0 : hito === 8 ? 4 : 8;
+const hoy = fechaCL(todayCL());
+---
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="robots" content="noindex" />
+  <title>Certificado de atención · sesiones {desde + 1} a {hito}</title>
+  <style>
+    body { font-family: Georgia, serif; color: #1A1A18; max-width: 680px; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; }
+    h1 { font-weight: 400; font-size: 1.5rem; text-align: center; margin-bottom: 2rem; }
+    table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-family: Arial, sans-serif; font-size: 0.9rem; }
+    td, th { border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; }
+    .firma { margin-top: 4.5rem; text-align: center; font-family: Arial, sans-serif; font-size: 0.9rem; }
+    .firma p { margin: 0.15rem 0; }
+    .linea { border-top: 1px solid #1A1A18; width: 260px; margin: 0 auto 0.5rem; }
+    .noimp { font-family: Arial, sans-serif; font-size: 0.8rem; background: #f4f0ec; padding: 0.6rem 0.8rem; margin-bottom: 1.5rem; }
+    @media print { .noimp { display: none; } body { margin: 1.5cm auto; } }
+  </style>
+</head>
+<body>
+  <p class="noimp">Revisa los datos, imprime (o guarda en PDF), firma y timbra. <button onclick="window.print()">Imprimir</button></p>
+  <h1>Certificado de atención psicológica</h1>
+  <p>
+    Certifico que <strong>{insc.name}</strong>{insc.rut ? <Fragment>, RUT <strong>{insc.rut}</strong>,</Fragment> : ','} asistió a las siguientes sesiones de psicoterapia individual, de 50 minutos cada una salvo la primera sesión del programa (90 minutos), como parte de un programa de 12 sesiones{insc.boleta_folio ? <Fragment> documentado en la boleta de honorarios N° {insc.boleta_folio}{insc.boleta_fecha ? ` del ${fechaCL(insc.boleta_fecha)}` : ''}</Fragment> : ''}:
+  </p>
+  <table>
+    <thead><tr><th>Sesión</th><th>Fecha</th><th>Prestación</th></tr></thead>
+    <tbody>
+      {fechas.map((f, n) => n >= desde && (
+        <tr><td>{n + 1} de 12</td><td>{fechaCL(f)}</td><td>Psicoterapia individual</td></tr>
+      ))}
+    </tbody>
+  </table>
+  <p>Este certificado acredita solo prestaciones ya realizadas, en las fechas indicadas. La boleta de honorarios señalada corresponde al pago anticipado del programa completo de 12 sesiones.</p>
+  <p>Se extiende el presente certificado a solicitud de la persona interesada, para los fines que estime convenientes.</p>
+  <p>Santiago, {hoy}.</p>
+  <div class="firma">
+    <div class="linea"></div>
+    <p>Valentina Orellana</p>
+    <p>Psicóloga · Registro Superintendencia de Salud N° 360070</p>
+  </div>
+</body>
+</html>

@@ -1,0 +1,125 @@
+// Ayudas puras del "Proceso con plan claro" (12 sesiones pagadas al inicio):
+// sin base de datos ni variables de entorno, para probarlas solas. Lo que toca
+// Supabase, Flow o correos está en src/lib/proceso.ts.
+
+export const PROCESO_ESTADOS = ['pending_payment', 'paid', 'finished', 'cancelled', 'expired'] as const;
+export type ProcesoEstado = typeof PROCESO_ESTADOS[number];
+
+export const ESTADO_PROCESO_LABEL: Record<ProcesoEstado, string> = {
+  pending_payment: 'Esperando pago',
+  paid:            'En curso',
+  finished:        'Terminado',
+  cancelled:       'Dejó el proceso / cancelado',
+  expired:         'Vencido (no pagó)',
+};
+
+export const PROCESO_SESIONES = 12;
+/** Sesiones en que se entrega el certificado de atención (fin de cada etapa). */
+export const HITOS_CERTIFICADO = [4, 8, 12] as const;
+export const PROCESO_PRECIO_DEFECTO = 1_200_000;
+export const PROCESO_CUPOS_DEFECTO = 2;
+/** Versión de las condiciones que la persona acepta antes de pagar. Cambiarla
+ *  cada vez que cambie el texto de las condiciones en /proceso. */
+export const TERMINOS_VERSION = '2026-12-07';
+/** Glosa de la boleta única (validada el 7 dic 2026; ver memoria del proyecto). */
+export const GLOSA_BOLETA = 'Programa de 12 sesiones de psicoterapia individual';
+
+// Un pago pendiente guarda el cupo 30 minutos (igual que reservas y vitrina).
+export const PROCESO_EXPIRA_MS = 30 * 60 * 1000;
+
+/** ¿Ocupa uno de los cupos? En curso, o esperando pago hace menos de 30 min.
+ *  Terminado, cancelado y vencido liberan el cupo. */
+export function ocupaCupoProceso(i: { status: string; created_at: string }, ahora = Date.now()): boolean {
+  if (i.status === 'paid') return true;
+  if (i.status === 'pending_payment') return ahora - new Date(i.created_at).getTime() < PROCESO_EXPIRA_MS;
+  return false;
+}
+
+export function cuposLibres(cupos: number, ocupados: number): number {
+  return Math.max(0, cupos - ocupados);
+}
+
+/** Lee un número entero positivo de un setting de texto, con valor por defecto. */
+export function enteroSetting(v: string | null | undefined, defecto: number, min = 1, max = 100_000_000): number {
+  const n = Number(String(v ?? '').replace(/[.\s$]/g, ''));
+  return Number.isInteger(n) && n >= min && n <= max ? n : defecto;
+}
+
+// ── Orden de Flow: "PC-<id>" (reservas usan el id solo; la vitrina "VT-") ────
+export const PREFIJO_ORDEN_PROCESO = 'PC-';
+export function ordenFlowProceso(id: string): string {
+  return `${PREFIJO_ORDEN_PROCESO}${id}`;
+}
+export function idDesdeOrdenProceso(orden: string | null | undefined): string | null {
+  const m = /^PC-([0-9a-f-]{36})$/i.exec(String(orden ?? ''));
+  return m ? m[1].toLowerCase() : null;
+}
+
+// ── Sesiones y certificados ──────────────────────────────────────────────────
+const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function fechaValida(f: string): boolean {
+  if (!FECHA_RE.test(f)) return false;
+  const [y, m, d] = f.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** Normaliza la lista guardada: solo fechas válidas, sin repetir, ordenadas, máx. 12. */
+export function normalizarSesiones(raw: unknown): string[] {
+  const lista = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && fechaValida(x)) : [];
+  return [...new Set(lista)].sort().slice(0, PROCESO_SESIONES);
+}
+
+/** Agrega la fecha de una sesión realizada. Error si ya hay 12, si la fecha se repite o es futura. */
+export function agregarSesion(actuales: unknown, fecha: string, hoy: string): { ok: true; sesiones: string[] } | { ok: false; error: string } {
+  const lista = normalizarSesiones(actuales);
+  if (!fechaValida(fecha)) return { ok: false, error: 'Fecha inválida.' };
+  if (fecha > hoy) return { ok: false, error: 'Solo se anotan sesiones ya realizadas (la fecha es futura).' };
+  if (lista.includes(fecha)) return { ok: false, error: 'Esa fecha ya está anotada.' };
+  if (lista.length >= PROCESO_SESIONES) return { ok: false, error: 'Ya están las 12 sesiones anotadas.' };
+  return { ok: true, sesiones: [...lista, fecha].sort() };
+}
+
+export function quitarSesion(actuales: unknown, fecha: string): string[] {
+  return normalizarSesiones(actuales).filter((f) => f !== fecha);
+}
+
+/** Certificados que ya corresponde entregar y aún no se marcan como entregados. */
+export function certificadosPendientes(sesiones: unknown, certificados: unknown): number[] {
+  const n = normalizarSesiones(sesiones).length;
+  const hechos = certificados && typeof certificados === 'object' ? certificados as Record<string, unknown> : {};
+  return HITOS_CERTIFICADO.filter((h) => n >= h && !hechos[String(h)]);
+}
+
+/** Etapa actual (1, 2 o 3) según sesiones realizadas; 3 al terminar. */
+export function etapaActual(sesiones: unknown): 1 | 2 | 3 {
+  const n = normalizarSesiones(sesiones).length;
+  return n < 4 ? 1 : n < 8 ? 2 : 3;
+}
+
+/** Sesiones que cubre el certificado del hito (las primeras `hito` fechas). */
+export function sesionesDelCertificado(sesiones: unknown, hito: number): string[] {
+  return normalizarSesiones(sesiones).slice(0, hito);
+}
+
+/** "2027-01-10" → "10-01-2027" (como se escribe en la boleta y el certificado). */
+export function fechaCL(f: string): string {
+  return fechaValida(f) ? f.split('-').reverse().join('-') : f;
+}
+
+/** Condiciones que la persona acepta antes de pagar (versión TERMINOS_VERSION).
+ *  Fuente única: se muestran en /proceso y van copiadas en el correo de
+ *  confirmación (respaldo ante un contracargo). Si cambian, subir la versión. */
+export function condicionesProceso(precioTexto: string): string[] {
+  return [
+    `Valor: ${precioTexto} en un solo pago con Flow. Con tarjeta de crédito puedes pagarlo en cuotas, según las condiciones de tu banco.`,
+    'Al pagar reservas tu horario semanal y mi tiempo por 12 semanas. Por eso el valor no se devuelve si decides dejar el proceso. Siempre puedes terminarlo cuando quieras: es tu derecho y lo conversamos.',
+    'Si yo no puedo realizar una sesión, la reprogramamos sin costo y el plazo se extiende lo necesario. Los cambios de horario de tu parte se avisan con al menos 24 horas y buscamos otra hora la misma semana, según disponibilidad.',
+    'Las 12 sesiones se realizan en un plazo máximo de 16 semanas desde la primera sesión.',
+    'La psicoterapia no garantiza un resultado: me comprometo con un trabajo serio, con método y con revisiones honestas de cómo vamos.',
+    'El seguimiento por WhatsApp es en un día fijo de la semana, con un tiempo acotado de respuesta (10 a 15 minutos), para acompañar lo que estás practicando. No reemplaza las sesiones ni es un canal de urgencia: si estás en crisis, llama al *4141 (gratis, 24/7), al 131 o acude a un servicio de urgencia.',
+    'Boleta: recibes una boleta de honorarios por el total el día del pago. Al cierre de cada etapa (sesiones 4, 8 y 12) te entrego un certificado de atención con la fecha de cada sesión realizada. El reembolso depende de tu Isapre o seguro (algunas piden orden médica): consulta tu plan antes de pagar.',
+    'Usaré tus datos solo para gestionar tu proceso, tu boleta y tus certificados; nunca para publicidad. Lo que conversemos en sesión es confidencial.',
+  ];
+}

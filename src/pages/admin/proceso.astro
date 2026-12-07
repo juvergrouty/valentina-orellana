@@ -1,0 +1,232 @@
+---
+// /admin/proceso — Proceso con plan claro (7 dic 2026). Sección aparte de la
+// agenda y de las boletas automáticas: inscritas, pago, boleta única (folio a
+// mano), fechas reales de las sesiones y certificados de las sesiones 4, 8 y 12.
+export const prerender = false;
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import { supabase } from '../../lib/supabase';
+import { configProceso, expirarPendientesProceso, type ProcesoInscripcion } from '../../lib/proceso';
+import {
+  ESTADO_PROCESO_LABEL, PROCESO_SESIONES, HITOS_CERTIFICADO, GLOSA_BOLETA, ocupaCupoProceso,
+  normalizarSesiones, certificadosPendientes, etapaActual, fechaCL, type ProcesoEstado,
+} from '../../lib/procesoUtils';
+import { todayCL } from '../../lib/dateUtils';
+import { RUT_EXTRANJERO_SII } from '../../lib/rut';
+
+const p = Astro.url.searchParams;
+const ok = p.get('ok');
+const aviso = p.get('aviso');
+const error = p.get('error');
+const verId = p.get('ver');
+
+const config = await configProceso();
+await expirarPendientesProceso().catch(() => {});
+const { data: filas, error: errLista } = await supabase.from('proceso_inscripciones').select('*').order('created_at', { ascending: false }).limit(200);
+const faltaMigracion = errLista?.code === '42P01' || /proceso_inscripciones/.test(errLista?.message ?? '');
+const lista = (filas ?? []) as ProcesoInscripcion[];
+const visibles = lista.filter((i) => i.status !== 'expired' || i.id === verId);
+const ocupados = lista.filter((i) => ocupaCupoProceso(i)).length;
+const recaudado = lista.filter((i) => i.paid_at && i.status !== 'expired').reduce((t, i) => t + (Number(i.amount) || 0), 0);
+const { data: videoRow } = await supabase.from('settings').select('value').eq('key', 'proceso_video_url').maybeSingle();
+const sel = verId ? lista.find((i) => i.id === verId) ?? null : null;
+const selSesiones = sel ? normalizarSesiones(sel.sesiones) : [];
+const selCerts = (sel?.certificados && typeof sel.certificados === 'object' ? sel.certificados : {}) as Record<string, string>;
+
+const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+const fechaCorta = (iso: string | null) => iso ? new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+const BADGE: Record<string, string> = { paid: 'badge-confirmed', finished: 'badge-confirmed', pending_payment: 'badge-pending', cancelled: 'badge-cancelled', expired: 'badge-cancelled' };
+const OK_TEXTO: Record<string, string> = {
+  activar: '✓ Sección activada: /proceso ya es visible para el público.', desactivar: '✓ Sección apagada: el público ve un 404.',
+  ajustes: '✓ Ajustes guardados.', creada: '✓ Proceso registrado.', pagada: '✓ Marcado como pagado y confirmación enviada.',
+  boleta: '✓ Boleta anotada.', sesion: '✓ Sesión anotada.', sesion_quitada: '✓ Sesión quitada.', certificado: '✓ Certificado marcado como entregado.',
+  nota: '✓ Nota guardada.', terminado: '✓ Proceso terminado: el cupo quedó libre.', cancelada: '✓ Cancelado: el cupo quedó libre (sin devolución).', reenviada: '✓ Confirmación reenviada.',
+};
+---
+
+<AdminLayout title="Proceso con plan claro" current="/admin/proceso">
+  {ok && <div class="alert-success">{OK_TEXTO[ok] ?? '✓ Listo.'}</div>}
+  {aviso && <div class="alert-error">⚠ {aviso}</div>}
+  {error && <div class="alert-error">⚠ {error}</div>}
+  {faltaMigracion && <div class="alert-error">⚠ Falta crear la tabla: ejecuta <code>supabase/migrations/0031_proceso.sql</code> en el SQL Editor de Supabase.</div>}
+
+  {ocupados > config.cupos && <div class="alert-error">⚠ Hay {ocupados} procesos ocupando cupo y tu límite es {config.cupos} (alguien pagó tarde). No le asignes horario hasta decidir: ofrécele una fecha de inicio posterior o resuélvelo con ella.</div>}
+
+  <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:1.25rem;">
+    <div>
+      <p style="font-weight:600;font-size:0.95rem;">
+        Página pública: <span style={`color:${config.activo ? 'var(--green)' : 'var(--stone)'};`}>{config.activo ? 'activada' : 'apagada'}</span>
+      </p>
+      <p style="font-size:0.78rem;color:var(--stone);margin-top:0.2rem;">
+        {ocupados} de {config.cupos} cupos ocupados · {clp(config.precio)} · recaudado {clp(recaudado)}. Este cobro NO emite boleta automática.
+      </p>
+    </div>
+    <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+      <a href="/proceso?preview=1" target="_blank" rel="noopener" class="btn btn-outline btn-sm">Vista previa →</a>
+      <form method="POST" action="/api/admin/proceso" style="margin:0;"
+        onsubmit={config.activo ? "return confirm('¿Apagar la página? /proceso volverá a dar 404.')" : "return confirm('¿Activar la página? /proceso quedará visible para quien tenga el link y se podrá pagar.')"}>
+        <input type="hidden" name="action" value={config.activo ? 'desactivar' : 'activar'} />
+        <button type="submit" class={`btn btn-sm ${config.activo ? 'btn-outline' : 'btn-dark'}`}>{config.activo ? 'Apagar página' : 'Activar página'}</button>
+      </form>
+    </div>
+  </div>
+
+  {sel ? (
+    <div class="card" style="margin-bottom:1.25rem;">
+      <div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;align-items:flex-start;">
+        <div>
+          <p style="font-weight:600;font-size:1rem;">{sel.name} <span class={`badge ${BADGE[sel.status] ?? ''}`}>{ESTADO_PROCESO_LABEL[sel.status as ProcesoEstado] ?? sel.status}</span></p>
+          <p style="font-size:0.8rem;color:var(--stone);margin-top:0.25rem;">{sel.email} · {sel.phone ?? 'sin teléfono'} · RUT {sel.rut ?? 'sin RUT chileno'}</p>
+          <p style="font-size:0.8rem;color:var(--stone);">
+            {clp(sel.amount)} · {sel.paid_at ? `pagado ${fechaCorta(sel.paid_at)} (${sel.payment_note ?? ''})` : 'sin pago'}{sel.flow_order ? ` · Flow ${sel.flow_order}` : ''}
+          </p>
+          <p style="font-size:0.75rem;color:var(--stone);">Condiciones {sel.terms_version === 'manual' ? 'aceptadas por escrito (registro manual)' : `v${sel.terms_version} aceptadas ${fechaCorta(sel.terms_accepted_at)}`}</p>
+        </div>
+        <a href="/admin/proceso" class="btn btn-outline btn-sm">← Volver a la lista</a>
+      </div>
+
+      {sel.paid_at && (
+        <div style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--dust, #e5e0d8);">
+          <p style="font-weight:600;font-size:0.88rem;margin-bottom:0.4rem;">1. Boleta única por el total</p>
+          {sel.boleta_folio
+            ? <p style="font-size:0.82rem;">✓ Folio {sel.boleta_folio} del {fechaCL(sel.boleta_fecha ?? '')}</p>
+            : <p style="font-size:0.8rem;color:#a23b2c;margin-bottom:0.5rem;">Pendiente: emítela en el SII el mismo día del pago ({sel.paid_at ? fechaCorta(sel.paid_at).slice(0, 8) : ''}) por {clp(sel.amount)}, glosa «{GLOSA_BOLETA}».{!sel.rut && ` Sin RUT chileno: el SII indica usar el RUT ${RUT_EXTRANJERO_SII} junto con su nombre.`}</p>}
+          <form method="POST" action="/api/admin/proceso" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-top:0.4rem;">
+            <input type="hidden" name="action" value="boleta" /><input type="hidden" name="id" value={sel.id} />
+            <input type="text" name="folio" placeholder="Folio" value={sel.boleta_folio ?? ''} style="width:8rem;" required />
+            <input type="date" name="fecha" value={sel.boleta_fecha ?? todayCL()} required />
+            <button type="submit" class="btn btn-outline btn-sm">Guardar boleta</button>
+          </form>
+        </div>
+      )}
+
+      {sel.paid_at && (
+        <div style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--dust, #e5e0d8);">
+          <p style="font-weight:600;font-size:0.88rem;margin-bottom:0.4rem;">2. Sesiones realizadas: {selSesiones.length} de {PROCESO_SESIONES} · etapa {etapaActual(selSesiones)}</p>
+          {selSesiones.length > 0 && (
+            <div style="display:flex;flex-wrap:wrap;gap:0.4rem;margin-bottom:0.6rem;">
+              {selSesiones.map((f, n) => (
+                <form method="POST" action="/api/admin/proceso" style="margin:0;" onsubmit="return confirm('¿Quitar esta fecha?')">
+                  <input type="hidden" name="action" value="sesion_quitar" /><input type="hidden" name="id" value={sel.id} /><input type="hidden" name="fecha" value={f} />
+                  <button type="submit" title="Quitar" style="font-size:0.75rem;padding:0.25rem 0.6rem;border-radius:99px;border:1px solid var(--dust, #ddd);background:var(--warm, #f4f0ec);cursor:pointer;">{n + 1}. {fechaCL(f)} ✕</button>
+                </form>
+              ))}
+            </div>
+          )}
+          {sel.status === 'paid' && selSesiones.length < PROCESO_SESIONES && (
+            <form method="POST" action="/api/admin/proceso" style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
+              <input type="hidden" name="action" value="sesion_agregar" /><input type="hidden" name="id" value={sel.id} />
+              <input type="date" name="fecha" value={todayCL()} max={todayCL()} required />
+              <button type="submit" class="btn btn-dark btn-sm">+ Anotar sesión realizada</button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {sel.paid_at && (
+        <div style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--dust, #e5e0d8);">
+          <p style="font-weight:600;font-size:0.88rem;margin-bottom:0.4rem;">3. Certificados de atención</p>
+          <div style="display:flex;flex-direction:column;gap:0.45rem;">
+            {HITOS_CERTIFICADO.map((h) => {
+              const listo = selSesiones.length >= h;
+              return (
+                <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;font-size:0.82rem;">
+                  <span style="min-width:7.5rem;">Sesión {h}:</span>
+                  {selCerts[String(h)]
+                    ? <span>✓ entregado el {fechaCL(selCerts[String(h)])}</span>
+                    : listo ? <span style="color:#a23b2c;">por entregar</span> : <span style="color:var(--stone);">aún no ({selSesiones.length}/{h})</span>}
+                  {listo && <a href={`/admin/proceso/certificado?id=${sel.id}&hito=${h}`} target="_blank" rel="noopener" class="btn btn-outline btn-sm">Ver para imprimir</a>}
+                  {listo && !selCerts[String(h)] && (
+                    <form method="POST" action="/api/admin/proceso" style="margin:0;">
+                      <input type="hidden" name="action" value="certificado" /><input type="hidden" name="id" value={sel.id} /><input type="hidden" name="hito" value={String(h)} />
+                      <button type="submit" class="btn btn-outline btn-sm">Marcar entregado</button>
+                    </form>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--dust, #e5e0d8);">
+        <form method="POST" action="/api/admin/proceso" style="display:flex;flex-direction:column;gap:0.4rem;">
+          <input type="hidden" name="action" value="nota" /><input type="hidden" name="id" value={sel.id} />
+          <label style="font-size:0.8rem;font-weight:600;">Nota administrativa (horario, acuerdos; nunca contenido clínico)</label>
+          <textarea name="nota" rows="2" maxlength="1000">{sel.admin_note ?? ''}</textarea>
+          <div><button type="submit" class="btn btn-outline btn-sm">Guardar nota</button></div>
+        </form>
+      </div>
+
+      <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--dust, #e5e0d8);">
+        {!sel.paid_at && (
+          <form method="POST" action="/api/admin/proceso" style="display:flex;gap:0.4rem;margin:0;" onsubmit="return confirm('¿Confirmas que recibiste el pago por otro medio? Se le enviará la confirmación.')">
+            <input type="hidden" name="action" value="marcar_pagado" /><input type="hidden" name="id" value={sel.id} />
+            <input type="text" name="medio" placeholder="Medio (ej. transferencia)" style="width:13rem;" />
+            <button type="submit" class="btn btn-dark btn-sm">Marcar pagado</button>
+          </form>
+        )}
+        {sel.paid_at && <form method="POST" action="/api/admin/proceso" style="margin:0;"><input type="hidden" name="action" value="reenviar" /><input type="hidden" name="id" value={sel.id} /><button type="submit" class="btn btn-outline btn-sm">Reenviar confirmación</button></form>}
+        {sel.status === 'paid' && <form method="POST" action="/api/admin/proceso" style="margin:0;" onsubmit="return confirm('¿Terminar el proceso? El cupo queda libre.')"><input type="hidden" name="action" value="terminar" /><input type="hidden" name="id" value={sel.id} /><button type="submit" class="btn btn-outline btn-sm">Terminar proceso</button></form>}
+        {sel.status !== 'cancelled' && sel.status !== 'finished' && <form method="POST" action="/api/admin/proceso" style="margin:0;" onsubmit="return confirm('¿La persona deja el proceso? El cupo queda libre. Sin devolución, según las condiciones aceptadas.')"><input type="hidden" name="action" value="cancelar" /><input type="hidden" name="id" value={sel.id} /><button type="submit" class="btn btn-danger btn-sm">Dejó el proceso / cancelar</button></form>}
+      </div>
+    </div>
+  ) : (
+    <div class="card" style="padding:0;overflow:hidden;margin-bottom:1.25rem;">
+      <div style="overflow-x:auto;">
+        {!visibles.length ? (
+          <div style="padding:2.5rem;text-align:center;"><p style="color:var(--stone);font-size:0.9rem;">Todavía no hay inscripciones.</p></div>
+        ) : (
+          <table>
+            <thead><tr><th>Persona</th><th>Estado</th><th>Pago</th><th>Boleta</th><th>Sesiones</th><th>Pendiente</th><th></th></tr></thead>
+            <tbody>
+              {visibles.map((i) => {
+                const ses = normalizarSesiones(i.sesiones).length;
+                const pend = [
+                  i.paid_at && !i.boleta_folio && i.status !== 'cancelled' ? 'boleta' : '',
+                  ...certificadosPendientes(i.sesiones, i.certificados).map((h) => `certificado ${h}`),
+                ].filter(Boolean).join(', ');
+                return (
+                  <tr>
+                    <td><p style="font-weight:600;font-size:0.86rem;">{i.name}</p><p style="font-size:0.72rem;color:var(--stone);">{i.email}</p></td>
+                    <td><span class={`badge ${BADGE[i.status] ?? ''}`}>{ESTADO_PROCESO_LABEL[i.status as ProcesoEstado] ?? i.status}</span></td>
+                    <td style="font-size:0.8rem;white-space:nowrap;">{i.paid_at ? `${clp(i.amount)} · ${fechaCorta(i.paid_at).slice(0, 8)}` : '—'}</td>
+                    <td style="font-size:0.8rem;">{i.boleta_folio ? `Folio ${i.boleta_folio}` : i.paid_at ? '⚠ falta' : '—'}</td>
+                    <td style="font-size:0.8rem;">{i.paid_at ? `${ses} / ${PROCESO_SESIONES}` : '—'}</td>
+                    <td style="font-size:0.78rem;color:#a23b2c;">{pend}</td>
+                    <td><a href={`/admin/proceso?ver=${i.id}`} class="btn btn-outline btn-sm">Abrir</a></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  )}
+
+  {!sel && (
+    <div style="display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
+      <form method="POST" action="/api/admin/proceso" class="card" style="display:flex;flex-direction:column;gap:0.6rem;">
+        <input type="hidden" name="action" value="ajustes" />
+        <p style="font-weight:600;font-size:0.92rem;">Ajustes</p>
+        <label style="font-size:0.78rem;">Cupos simultáneos<input type="number" name="cupos" min="1" max="20" value={config.cupos} required /></label>
+        <label style="font-size:0.78rem;">Valor (CLP)<input type="text" name="precio" inputmode="numeric" value={String(config.precio)} required /></label>
+        <label style="font-size:0.78rem;">Video de la página (YouTube, Vimeo o .mp4)<input type="text" name="video" value={videoRow?.value ?? ''} placeholder="https://…" /></label>
+        <div><button type="submit" class="btn btn-dark btn-sm">Guardar ajustes</button></div>
+      </form>
+
+      <form method="POST" action="/api/admin/proceso" class="card" style="display:flex;flex-direction:column;gap:0.6rem;">
+        <input type="hidden" name="action" value="crear_manual" />
+        <p style="font-weight:600;font-size:0.92rem;">Registrar un pago por transferencia</p>
+        <input type="text" name="name" placeholder="Nombre completo" required />
+        <input type="email" name="email" placeholder="Correo" required />
+        <input type="text" name="phone" placeholder="Teléfono" />
+        <input type="text" name="rut" placeholder="RUT (para la boleta)" />
+        <input type="text" name="amount" inputmode="numeric" value={String(config.precio)} required />
+        <input type="text" name="medio" placeholder="Medio (ej. transferencia)" />
+        <label style="font-size:0.78rem;display:flex;gap:0.4rem;align-items:flex-start;"><input type="checkbox" name="condiciones" style="width:auto;margin-top:0.2rem;" /> Aceptó por escrito las condiciones (sin devolución) antes de pagar.</label>
+        <div><button type="submit" class="btn btn-outline btn-sm">Registrar</button></div>
+      </form>
+    </div>
+  )}
+</AdminLayout>
