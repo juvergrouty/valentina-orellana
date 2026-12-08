@@ -1,0 +1,139 @@
+---
+export const prerender = false;
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PageHero   from '../components/sections/PageHero.astro';
+import RespuestaDirecta from '../components/seo/RespuestaDirecta.astro';
+import BloqueAutora from '../components/seo/BloqueAutora.astro';
+import { supabase } from '../lib/supabase';
+import { DIRECCION } from '../data/consulta';
+
+// Página de ansiedad (8 dic 2026). Pedido de Vale: corta, con pocas secciones.
+// Nace de una prueba real: en «psicóloga para ansiedad en Las Condes con
+// reembolso Isapre» la respuesta de IA de Google no la nombraba, porque el
+// sitio no tenía una página sobre ansiedad. Misma estructura que las páginas
+// de servicio: respuesta directa con precio bajo el H1, una sección,
+// preguntas frecuentes y «Quién te atiende».
+const { data: servicios } = await supabase
+  .from('services_catalog')
+  .select('name, type, price, price_online, price_presencial')
+  .eq('visible', true)
+  .order('sort_order');
+
+const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+const individuales = (servicios ?? []).filter(s => s.type === 'individual');
+const precios = individuales.flatMap(s => [s.price_presencial, s.price_online, s.price]).map(Number).filter(n => n > 0);
+const precioDesde = precios.length ? Math.min(...precios) : null;
+const valor = precioDesde ? `${new Set(precios).size > 1 ? 'desde ' : ''}${clp(precioDesde)}` : null;
+
+const senales = [
+  'La mente no para: anticipas lo peor aunque todo esté bien.',
+  'Te cuesta dormir, te tensas o sientes el cuerpo en alerta.',
+  'Evitas situaciones, conversaciones o decisiones por miedo a lo que pueda pasar.',
+  'Rindes en todo, pero vives con la sensación de que nunca es suficiente.',
+];
+
+const faq = [
+  { q: '¿Cuánto cuesta y mi Isapre lo reembolsa?', a: `Cada sesión dura 50 minutos${valor ? ` y cuesta ${valor}` : ''}. Se paga en línea al reservar. Por cada sesión recibes una boleta de honorarios para pedir el reembolso en tu Isapre o seguro complementario; el monto depende de tu plan. No atiendo por Fonasa.` },
+  { q: '¿Cuántas sesiones voy a necesitar?', a: 'Depende de lo que te trae y de cuánto tiempo lleva contigo. En las primeras sesiones definimos qué quieres lograr y armamos un plan claro, que vamos revisando juntos.' },
+  { q: '¿Atiendes presencial u online?', a: `Las dos. Presencial en ${DIRECCION.calle}, ${DIRECCION.detalle}, ${DIRECCION.comuna}, y online por Google Meet para todo Chile.` },
+  { q: '¿Y si además necesito ver a un psiquiatra?', a: 'Si en el proceso vemos que te ayudaría una evaluación psiquiátrica, lo conversamos y te oriento para que la tengas. La psicoterapia y el tratamiento psiquiátrico pueden ir en paralelo.' },
+];
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'FAQPage',
+      mainEntity: faq.map(f => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+    },
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Inicio', item: 'https://www.valentinaorellana.cl/' },
+        { '@type': 'ListItem', position: 2, name: 'Servicios', item: 'https://www.valentinaorellana.cl/servicios' },
+        { '@type': 'ListItem', position: 3, name: 'Psicóloga para la ansiedad', item: 'https://www.valentinaorellana.cl/psicologa-ansiedad-las-condes' },
+      ],
+    },
+    {
+      '@type': 'Service',
+      name: 'Terapia para la ansiedad en adultos',
+      serviceType: 'Psicoterapia individual para adultos con ansiedad',
+      url: 'https://www.valentinaorellana.cl/psicologa-ansiedad-las-condes',
+      areaServed: [{ '@type': 'City', name: 'Las Condes' }, { '@type': 'Country', name: 'Chile' }],
+      provider: { '@type': 'Person', name: 'Valentina Orellana Jaramillo', url: 'https://www.valentinaorellana.cl/sobre-mi' },
+      ...(precioDesde ? { offers: { '@type': 'Offer', price: precioDesde, priceCurrency: 'CLP' } } : {}),
+    },
+  ],
+};
+---
+
+<BaseLayout
+  title="Psicóloga para la ansiedad en Las Condes y online"
+  description={`Terapia para la ansiedad en adultos con la Ps. Valentina Orellana, presencial en ${DIRECCION.calle}, Las Condes, y online. Sesiones de 50 minutos${valor ? `, ${valor}` : ''}. Boleta para reembolso Isapre.`}
+>
+  <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />
+
+  <PageHero
+    label="Ansiedad · Las Condes y online"
+    title="Psicóloga para la ansiedad en Las Condes"
+    description="Para entender qué mantiene encendida la alerta y volver a sentir calma."
+    image="/images/consulta-detalle-ancho-1600.webp"
+    imageMobile="/images/consulta-detalle-800.webp"
+  />
+
+  <RespuestaDirecta
+    respuesta={`Atiendo a adultos con ansiedad en sesiones individuales de 50 minutos, presenciales en ${DIRECCION.calle}, ${DIRECCION.comuna}, u online para todo Chile. Trabajamos qué la dispara, qué la mantiene y cómo responder distinto, con un plan claro desde el inicio.${valor ? ` La sesión cuesta ${valor}` : ' Cada sesión'} y recibes boleta para reembolso en tu Isapre.`}
+    datos={[
+      { n: '50 min', t: 'por sesión' },
+      ...(valor ? [{ n: valor, t: 'por sesión, pago en línea' }] : []),
+      { n: '2011', t: 'en ejercicio desde ese año' },
+      { n: 'Boleta', t: 'para pedir reembolso en tu Isapre, según tu plan' },
+    ]}
+    ctaHref="/agenda?grupo=individual"
+    ctaTexto="Ver horarios disponibles"
+    ctaId="ansiedad"
+    whatsappTexto="Hola Valentina, quiero consultar por terapia para la ansiedad."
+  />
+
+  <section class="bg-sand py-14 md:py-20">
+    <div class="container-site grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-16">
+      <div class="md:col-span-5">
+        <p class="label mb-3">Cuándo consultar</p>
+        <h2 class="section-title mb-6">Cuando la ansiedad empieza a decidir por ti</h2>
+        <p class="body-text text-[#4a4842] font-normal">
+          La ansiedad no es un defecto: muchas veces fue una forma de protegerte. En terapia miramos cuándo aparece, qué historia hay detrás y qué la mantiene, para que puedas bajar la alerta sin dejar de ser tú.
+        </p>
+      </div>
+      <ul class="md:col-span-7 space-y-4 self-center">
+        {senales.map(s => (
+          <li class="flex gap-4 border-b border-dust pb-4 body-text text-[#4a4842] font-normal"><span aria-hidden="true" class="text-forest">—</span><span>{s}</span></li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="bg-warm border-t border-dust py-14 md:py-20">
+    <div class="container-site max-w-3xl">
+      <p class="label mb-3">Preguntas frecuentes</p>
+      <h2 class="section-title mb-8">Lo que suelen preguntarme</h2>
+      <div class="divide-y divide-dust border-y border-dust">
+        {faq.map(f => (
+          <details class="group py-5">
+            <summary class="cursor-pointer list-none flex justify-between gap-4 font-body text-base text-ink font-medium">
+              {f.q}<span aria-hidden="true" class="text-forest transition-transform group-open:rotate-45">+</span>
+            </summary>
+            <p class="body-sm text-[#55524b] font-normal mt-3">{f.a}</p>
+          </details>
+        ))}
+      </div>
+      <p class="body-sm mt-8">Este espacio no atiende urgencias. Si estás en crisis, llama al *4141 (gratis, 24/7) o acude al servicio de urgencia más cercano.</p>
+    </div>
+  </section>
+
+  <BloqueAutora relacionadas={[
+    { href: '/terapia-individual-adultos', t: 'Terapia individual para adultos' },
+    { href: '/terapia-online', t: 'Terapia online' },
+    { href: '/terapia-con-plan-claro', t: 'Cómo trabajo' },
+    { href: '/precios', t: 'Precios' },
+  ]} />
+</BaseLayout>

@@ -13,6 +13,7 @@ const PAGES: { path: string; changefreq: string; priority: string; lastmod?: str
   { path: 'servicios',   changefreq: 'weekly',  priority: '0.9' },
   { path: 'terapia-de-pareja-las-condes', changefreq: 'monthly', priority: '0.8' },
   { path: 'terapia-individual-adultos',   changefreq: 'monthly', priority: '0.8' },
+  { path: 'psicologa-ansiedad-las-condes', changefreq: 'monthly', priority: '0.8' },
   { path: 'terapia-online',               changefreq: 'monthly', priority: '0.8' },
   { path: 'terapia-con-plan-claro',       changefreq: 'monthly', priority: '0.8' },
   { path: 'precios',     changefreq: 'monthly', priority: '0.7' },
