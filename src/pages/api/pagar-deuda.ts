@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { supabase } from '../../lib/supabase';
 import { getTotalOwedByEmail, tagBookingsWithPaymentToken, manualChargeLabel } from '../../lib/debt';
-import { createPaymentOrder, FLOW_URLS, FLOW_MEDIO_BILLETERAS } from '../../lib/flow';
+import { createPaymentOrder, FLOW_URLS, medioFlow } from '../../lib/flow';
 import { logError } from '../../lib/logger';
 import { comprobanteEnRevision } from '../../lib/comprobantes';
 import { limpiarOrigen } from '../../lib/origen';
@@ -69,8 +69,8 @@ export const POST: APIRoute = async ({ request }) => {
       urlConfirmation: `${siteUrl}/api/flow/confirm`,
       urlReturn:       `${siteUrl}/api/flow/return`,
       baseUrl,
-      // Botones «Apple Pay» / «Google Pay» de /pagar: directo a esa página de Flow.
-      paymentMethod:   medio === 'billetera' ? FLOW_MEDIO_BILLETERAS : undefined,
+      // Cada botón de /pagar lleva directo a su medio en Flow (FLOW_MEDIOS).
+      paymentMethod:   medioFlow(medio),
     });
 
     const paymentUrl = `${order.url}?token=${order.token}`;

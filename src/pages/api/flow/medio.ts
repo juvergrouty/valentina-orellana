@@ -1,16 +1,16 @@
 import type { APIRoute } from 'astro';
 import { supabase } from '../../../lib/supabase';
-import { createPaymentOrder, FLOW_URLS, FLOW_MEDIO_BILLETERAS, PUBLIC_PAY_TIMEOUT_SECONDS } from '../../../lib/flow';
+import { createPaymentOrder, FLOW_URLS, PUBLIC_PAY_TIMEOUT_SECONDS, medioFlow } from '../../../lib/flow';
 import { tagBookingsWithPaymentToken } from '../../../lib/debt';
 import { logError } from '../../../lib/logger';
 
 export const prerender = false;
 
-// POST /api/flow/billetera { bookingId }
-// Botones «Apple Pay» y «Google Pay» del paso de pago de /agenda (8 dic 2026, pedido de Vale).
-// La reserva ya tiene su orden de Flow con todos los medios (bookings.ts). Esta crea otra orden,
-// solo con FlowPay (paymentMethod 147), que abre directo la página de Flow con Apple Pay y
-// Google Pay arriba. Mismo patrón que los links de cobro: la reserva guarda el token nuevo en
+// POST /api/flow/medio { bookingId, medio }
+// Botones de pago del paso 4 de /agenda (8 dic 2026, pedido de Vale): Apple Pay / Google Pay,
+// tarjeta, transferencia y MACH, cada uno directo a su medio en Flow (FLOW_MEDIOS), sin la lista
+// de Flow. La reserva ya tiene su orden con todos los medios (bookings.ts); esta crea otra, solo
+// con el medio elegido. Mismo patrón que los links de cobro: la reserva guarda el token nuevo en
 // mp_preference_id y los dos quedan en el historial (PagoToken en notes), así flow/confirm.ts
 // reconoce el pago venga de la orden que venga.
 // Vence cuando vence la reserva: nunca deja pagar una hora que ya se liberó.
@@ -21,8 +21,10 @@ const PLAZO_MS = PUBLIC_PAY_TIMEOUT_SECONDS * 1000;
 
 export const POST: APIRoute = async ({ request }) => {
   let bookingId = '';
-  try { bookingId = String((await request.json())?.bookingId ?? ''); } catch { /* abajo */ }
+  let medio: number | undefined;
+  try { const body = await request.json(); bookingId = String(body?.bookingId ?? ''); medio = medioFlow(body?.medio); } catch { /* abajo */ }
   if (!/^[0-9a-f-]{36}$/i.test(bookingId)) return json({ error: 'Reserva no encontrada.' }, 400);
+  if (!medio) return json({ error: 'Medio de pago no válido.' }, 400);
 
   const { data: b, error } = await supabase.from('bookings')
     .select('id, status, paid_at, amount, patient_email, session_type, created_at, created_by_admin')
@@ -57,18 +59,18 @@ export const POST: APIRoute = async ({ request }) => {
       urlReturn: `${site}/api/flow/return`,
       baseUrl,
       timeoutSeconds: restante,
-      paymentMethod: FLOW_MEDIO_BILLETERAS,
+      paymentMethod: medio,
     });
     const { error: tagErr } = await supabase.from('bookings')
       .update({ mp_preference_id: order.token }).eq('id', b.id).is('paid_at', null);
     if (tagErr) {
-      await logError('flow/billetera', 'Se creó la orden de Apple Pay / Google Pay pero no se pudo asociar a la reserva', { bookingId: b.id, error: tagErr.message });
+      await logError('flow/medio', 'Se creó la orden del medio elegido pero no se pudo asociar a la reserva', { bookingId: b.id, error: tagErr.message });
       return json({ error: 'No se pudo preparar el pago. Intenta de nuevo.' }, 500);
     }
     await tagBookingsWithPaymentToken([b.id], order.token).catch(() => {});
     return json({ ok: true, paymentUrl: `${order.url}?token=${order.token}` });
   } catch (e) {
-    await logError('flow/billetera', 'No se pudo crear la orden de Apple Pay / Google Pay', { bookingId: b.id, error: e instanceof Error ? e.message : String(e) });
-    return json({ error: 'No se pudo preparar el pago con Apple Pay o Google Pay. Usa «Otros medios de pago».' }, 502);
+    await logError('flow/medio', 'No se pudo crear la orden del medio elegido', { bookingId: b.id, medio, error: e instanceof Error ? e.message : String(e) });
+    return json({ error: 'No se pudo preparar el pago. Intenta de nuevo o elige otro medio.' }, 502);
   }
 };

@@ -95,6 +95,21 @@ export const PUBLIC_PAY_TIMEOUT_SECONDS = 25 * 60;
 // Pay arriba. Se usa en los botones «Apple Pay» y «Google Pay» del portal.
 export const FLOW_MEDIO_BILLETERAS = 147;
 
+// Cada botón del portal lleva directo a su medio en Flow, sin la lista de Flow
+// (8 dic 2026, Vale: «que cuando lo aprieten los lleve directo al pago»).
+// Ids de la cuenta de Vale (Flow → Medios de pago).
+export const FLOW_MEDIOS = {
+  billetera:     FLOW_MEDIO_BILLETERAS, // Apple Pay y Google Pay (FlowPay)
+  tarjeta:       1,                     // Webpay: débito y crédito
+  transferencia: 22,                    // Khipu: transferencia desde el banco
+  mach:          15,                    // MACH / BCI
+} as const;
+export type MedioFlow = keyof typeof FLOW_MEDIOS;
+/** Id de Flow del medio pedido por la página; sin medio válido: todos (lista de Flow). */
+export function medioFlow(m: unknown): number | undefined {
+  return typeof m === 'string' && m in FLOW_MEDIOS ? FLOW_MEDIOS[m as MedioFlow] : undefined;
+}
+
 export async function createPaymentOrder(opts: {
   subject:          string;
   amount:           number;
