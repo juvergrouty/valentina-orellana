@@ -52,3 +52,17 @@ test('otros avisos (estados de entrega, objeto distinto) se ignoran', () => {
   assert.deepEqual(leerEventosWhatsapp({ object: 'page', entry: [] }), []);
   assert.deepEqual(leerEventosWhatsapp(null), []);
 });
+
+test('historial de decisiones: links de Vale y Fonasa de la consulta salen como frases fijas, sin el texto', () => {
+  const eco = leerEventosWhatsapp(envolver('smb_message_echoes', {
+    message_echoes: [{ from: '56972735696', to: '56912345678', id: 'z', timestamp: '1765100000', type: 'text',
+      text: { body: 'Tengo estas horas:\nvalentinaorellana.cl/r/9dic-08h-presencial\nvalentinaorellana.cl/r/10dic-19h-online\n¿Te acomoda alguna?' } }],
+  }), '2026-12-07');
+  assert.equal(eco[0].decisiones?.[0].tipo, 'horas_ofrecidas');
+  assert.ok(!JSON.stringify(eco).includes('acomoda'));
+  const entra = leerEventosWhatsapp(envolver('messages', {
+    contacts: [{ wa_id: '56912345678', profile: { name: 'Ana' } }],
+    messages: [{ from: '56912345678', timestamp: '1765100100', type: 'text', text: { body: '¿Atiendes por Fonasa?' } }],
+  }), '2026-12-07');
+  assert.deepEqual(entra[0].decisiones, [{ tipo: 'dijo', detalle: 'Preguntó por Fonasa' }]);
+});

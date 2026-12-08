@@ -70,13 +70,14 @@ export function accesoClinicoCookies(cookies: AstroCookies, deps: DepsAcceso = {
 // ─── Ajustes reservados (revisión 16 oct, B2) ────────────────────────────────
 // /api/admin/settings (formularios generales del panel) NO puede escribir estas claves: las del
 // transcriptor solo cambian por /api/admin/transcriptor/ajustes (lista blanca + bitácora +
-// decisión 3) y las de passkey solo por /api/admin/passkey/gestion (exige passkey).
+// decisión 3) y las de passkey solo por /api/admin/passkey/gestion (exige passkey). Las del respaldo
+// cifrado (respaldo_*) solo por /api/admin/respaldo (exige passkey; 7 dic 2026).
 const AJUSTES_RESERVADOS_EXACTOS = new Set(['cron_interno_secret', 'admin_tokens_revocados']);
 
 /** true si el formulario general de ajustes debe IGNORAR esta clave. */
 export function esAjusteReservado(clave: string): boolean {
   const k = String(clave ?? '').trim().toLowerCase();
-  return k.startsWith('transcriptor_') || k.startsWith('passkey_') || AJUSTES_RESERVADOS_EXACTOS.has(k);
+  return k.startsWith('transcriptor_') || k.startsWith('passkey_') || k.startsWith('respaldo_') || AJUSTES_RESERVADOS_EXACTOS.has(k);
 }
 
 /** Respuesta JSON del rechazo (con `confirmar` cuando falta la passkey). */
