@@ -68,7 +68,7 @@ const jsonLd = {
 ---
 
 <BaseLayout
-  title="Psicóloga para la ansiedad en Las Condes y online"
+  title="Psicóloga para la ansiedad en Las Condes | Reembolso Isapre"
   description={`Terapia para la ansiedad en adultos con la Ps. Valentina Orellana, presencial en ${DIRECCION.calle}, Las Condes, y online. Sesiones de 50 minutos${valor ? `, ${valor}` : ''}. Boleta para reembolso Isapre.`}
 >
   <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />
@@ -76,13 +76,13 @@ const jsonLd = {
   <PageHero
     label="Ansiedad · Las Condes y online"
     title="Psicóloga para la ansiedad en Las Condes"
-    description="Para entender qué mantiene encendida la alerta y volver a sentir calma."
+    description="Para entender tu ansiedad, qué la activa y cómo responder distinto."
     image="/images/consulta-detalle-ancho-1600.webp"
     imageMobile="/images/consulta-detalle-800.webp"
   />
 
   <RespuestaDirecta
-    respuesta={`Atiendo a adultos con ansiedad en sesiones individuales de 50 minutos, presenciales en ${DIRECCION.calle}, ${DIRECCION.comuna}, u online para todo Chile. Trabajamos qué la dispara, qué la mantiene y cómo responder distinto, con un plan claro desde el inicio.${valor ? ` La sesión cuesta ${valor}` : ' Cada sesión'} y recibes boleta para reembolso en tu Isapre.`}
+    respuesta={`Atiendo a adultos con ansiedad en sesiones individuales de 50 minutos, presenciales en ${DIRECCION.calle}, ${DIRECCION.comuna}, u online para todo Chile. Trabajamos qué la activa, qué la mantiene y cómo responder distinto, con objetivos que definimos juntos y vamos revisando.${valor ? ` La sesión cuesta ${valor}` : ' Cada sesión'} y recibes boleta para pedir reembolso en tu Isapre, según tu plan.`}
     datos={[
       { n: '50 min', t: 'por sesión' },
       ...(valor ? [{ n: valor, t: 'por sesión, pago en línea' }] : []),
@@ -90,7 +90,7 @@ const jsonLd = {
       { n: 'Boleta', t: 'para pedir reembolso en tu Isapre, según tu plan' },
     ]}
     ctaHref="/agenda?grupo=individual"
-    ctaTexto="Ver horarios disponibles"
+    ctaTexto="Reservar primera sesión"
     ctaId="ansiedad"
     whatsappTexto="Hola Valentina, quiero consultar por terapia para la ansiedad."
   />
@@ -101,7 +101,7 @@ const jsonLd = {
         <p class="label mb-3">Cuándo consultar</p>
         <h2 class="section-title mb-6">Cuando la ansiedad empieza a decidir por ti</h2>
         <p class="body-text text-[#4a4842] font-normal">
-          La ansiedad no es un defecto: muchas veces fue una forma de protegerte. En terapia miramos cuándo aparece, qué historia hay detrás y qué la mantiene, para que puedas bajar la alerta sin dejar de ser tú.
+          La ansiedad no es un defecto. A veces fue una forma de protegerte; otras, aparece por lo que estás viviendo ahora. En terapia miramos cuándo aparece, qué hay detrás y qué la mantiene, para que puedas relacionarte con ella de otra manera.
         </p>
       </div>
       <ul class="md:col-span-7 space-y-4 self-center">
@@ -126,7 +126,7 @@ const jsonLd = {
           </details>
         ))}
       </div>
-      <p class="body-sm mt-8">Este espacio no atiende urgencias. Si estás en crisis, llama al *4141 (gratis, 24/7) o acude al servicio de urgencia más cercano.</p>
+      <p class="body-sm mt-8">Este espacio no atiende urgencias. Si estás en crisis o piensas en hacerte daño, llama al *4141 (gratis, 24/7), a Salud Responde 600 360 7777 o al SAMU 131, o acude al servicio de urgencia más cercano.</p>
     </div>
   </section>
 
