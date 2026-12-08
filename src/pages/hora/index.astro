@@ -4,6 +4,7 @@
 // la URL queda limpia para GTM. Nunca muestra la agenda. Privada: noindex, sin sitemap (como /pagar).
 export const prerender = false;
 import Layout from '../../layouts/BaseLayout.astro';
+import MediosDePago from '../../components/pago/MediosDePago.astro';
 import { supabase } from '../../lib/supabase';
 import { horaPorToken, COOKIE_HORA } from '../../lib/horaLink';
 import { tokenValido, fechaLarga, venceTexto, primerNombre, enlaceCalendario } from '../../lib/horaLinkUtil';
@@ -114,10 +115,10 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
             <button type="button" id="btn-flow" class="btn-dark w-full justify-center text-center mb-3"><span data-texto>Pagar {formatCLP(h.amount)} con tarjeta</span></button>
             <div id="correo-box" hidden={!necesitaCorreo} class="border border-dust rounded-lg p-4 flex flex-col gap-2 mb-3 text-left">
               <label for="correo-flow" class="text-sm font-medium">Tu correo</label>
-              <p class="text-xs text-stone">Para pagar con tarjeta, Flow pide un correo para mandarte el comprobante.</p>
+              <p class="text-xs text-stone">Para pagar, Flow pide un correo para mandarte el comprobante.</p>
               <input id="correo-flow" type="email" autocomplete="email" class="border border-dust rounded px-3 py-3 text-base" />
               <p id="correo-error" class="hidden text-sm text-red-700" role="alert"></p>
-              <button type="button" id="btn-flow-seguir" class="btn-dark w-full justify-center text-center">Seguir al pago con tarjeta</button>
+              <button type="button" id="btn-flow-seguir" class="btn-dark w-full justify-center text-center">Seguir al pago</button>
             </div>
             <p id="pago-error" class="hidden text-sm text-red-700 text-center mb-3" role="alert"></p>
           </>
@@ -213,17 +214,16 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
                 : `Te guardo esta hora hasta el ${venceTexto(h.link_vence_at)}. Al pagarla, queda confirmada.`}</p>
             )}
             <h2 class="font-medium mb-3">¿Cómo quieres pagar?</h2>
+            <!-- Apple Pay y Google Pay primero, una línea y después el resto, cada uno directo a su
+                 pago (8 dic 2026, Vale). La transferencia es la de siempre: datos y comprobante. -->
+            <MediosDePago class="mb-3" transferenciaManual={{ id: 'btn-transfer', controls: 'transfer-box' }} />
             <div class="flex flex-col gap-3">
-              <button type="button" id="btn-flow" class="pago-opcion">
-                <span class="font-medium" data-texto>Pagar {formatCLP(h.amount)} con tarjeta</span>
-                <span class="text-sm text-stone">Débito o crédito. Pago seguro con Flow</span>
-              </button>
               <div id="correo-box" hidden={!necesitaCorreo} class="border border-dust rounded-lg p-4 flex flex-col gap-2">
                 <label for="correo-flow" class="text-sm font-medium">Tu correo</label>
-                <p class="text-xs text-stone">Para pagar con tarjeta, Flow pide un correo para mandarte el comprobante.</p>
+                <p class="text-xs text-stone">Para pagar, Flow pide un correo para mandarte el comprobante.</p>
                 <input id="correo-flow" type="email" autocomplete="email" class="border border-dust rounded px-3 py-3 text-base" />
                 <p id="correo-error" class="hidden text-sm text-red-700" role="alert"></p>
-                <button type="button" id="btn-flow-seguir" class="btn-dark w-full justify-center text-center">Seguir al pago con tarjeta</button>
+                <button type="button" id="btn-flow-seguir" class="btn-dark w-full justify-center text-center">Seguir al pago</button>
               </div>
               {conSumUp && (
                 <button type="button" id="btn-sumup" class="pago-opcion">
@@ -231,10 +231,6 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
                   <span class="text-sm text-stone">Si la tarjeta no pasa con la opción anterior</span>
                 </button>
               )}
-              <button type="button" id="btn-transfer" class="pago-opcion" aria-expanded="false" aria-controls="transfer-box">
-                <span class="font-medium">Pagar por transferencia</span>
-                <span class="text-sm text-stone">Transfieres y subes aquí la foto del comprobante</span>
-              </button>
             </div>
             <p id="pago-error" class="hidden text-sm text-red-700 text-center mt-3" role="alert"></p>
 
@@ -351,25 +347,42 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
   // ── Flow ──
   const btnFlow = document.getElementById('btn-flow');
   const correoBox = document.getElementById('correo-box');
+  // Botones de MediosDePago: cada uno directo a su medio en Flow (medio → FLOW_MEDIOS, 8 dic 2026).
+  const medios = Array.from(document.querySelectorAll('[data-medio]'));
+  let medioElegido; // sin medio: la lista de Flow (botón de la hora ya liberada)
+  let btnActual = btnFlow;
   const irAFlow = async (correo) => {
     errEl?.classList.add('hidden'); correoErr?.classList.add('hidden');
-    preparando(btnFlow, true);
+    preparando(btnActual, true);
+    medios.forEach((b) => { b.disabled = true; });
     try {
-      const { res, data } = await api('flow', { correo, origen: origen() });
+      const { res, data } = await api('flow', { correo, origen: origen(), medio: medioElegido });
+      medios.forEach((b) => { b.disabled = false; });
       if (data.pagada) { location.reload(); return; }
       if (data.necesitaCorreo) {
-        correoBox.hidden = false; preparando(btnFlow, false);
+        correoBox.hidden = false; preparando(btnActual, false);
         evento('hora_link_pide_correo');
         document.getElementById('correo-flow')?.focus();
         if (data.error && correoErr) { correoErr.textContent = data.error; correoErr.classList.remove('hidden'); }
         return;
       }
-      if (!res.ok || !data.paymentUrl) { mostrarError(data.error || 'No se pudo preparar el pago. Intenta de nuevo.', 'flow'); preparando(btnFlow, false); return; }
+      if (!res.ok || !data.paymentUrl) { mostrarError(data.error || 'No se pudo preparar el pago. Intenta de nuevo.', 'flow'); preparando(btnActual, false); return; }
       window.location.href = data.paymentUrl;
-    } catch (e) { mostrarError('Error de conexión. Intenta de nuevo.', 'flow'); preparando(btnFlow, false); }
+    } catch (e) { mostrarError('Error de conexión. Intenta de nuevo.', 'flow'); preparando(btnActual, false); medios.forEach((b) => { b.disabled = false; }); }
   };
+  medios.forEach((b) => b.addEventListener('click', () => {
+    evento('hora_link_pago_inicio', { metodo: b.dataset.medio });
+    medioElegido = b.dataset.medio;
+    btnActual = b;
+    const v = !correoBox.hidden ? document.getElementById('correo-flow').value.trim() : '';
+    if (!correoBox.hidden && !v) { correoErr.textContent = 'Escribe tu correo para seguir.'; correoErr.classList.remove('hidden'); document.getElementById('correo-flow').focus(); return; }
+    irAFlow(v);
+  }));
+  window.addEventListener('pageshow', () => { medios.forEach((b) => { b.disabled = false; }); preparando(btnActual, false); });
   btnFlow?.addEventListener('click', () => {
     evento('hora_link_pago_inicio', { metodo: 'flow' });
+    medioElegido = undefined;
+    btnActual = btnFlow;
     // Sin correo, el campo ya está a la vista: se usa lo que haya escrito.
     const v = !correoBox.hidden ? document.getElementById('correo-flow').value.trim() : '';
     if (!correoBox.hidden && !v) { correoErr.textContent = 'Escribe tu correo para seguir.'; correoErr.classList.remove('hidden'); document.getElementById('correo-flow').focus(); return; }

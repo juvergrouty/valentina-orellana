@@ -2,6 +2,7 @@
 export const prerender = false;
 import BaseLayout from '../layouts/BaseLayout.astro';
 import CamposContacto from '../components/CamposContacto.astro';
+import MediosDePago from '../components/pago/MediosDePago.astro';
 import { supabase } from '../lib/supabase';
 import { getCachedReviews } from '../lib/googleReviews';
 
@@ -474,7 +475,7 @@ const resumenPareja     = resumenGrupo('pareja');
         <p class="label text-stone mb-4">Paso 4</p>
         <div class="divider mb-6"></div>
         <h2 class="step-title font-heading font-light text-3xl text-ink mb-8 text-center focus:outline-none" tabindex="-1">Completa tu pago</h2>
-        <div class="bg-white border border-dust max-w-md mx-auto p-10 text-center flex flex-col items-center gap-6">
+        <div class="bg-white border border-dust max-w-md mx-auto px-6 py-8 sm:p-10 text-center flex flex-col items-center gap-6">
           <div id="payment-loading" class="flex flex-col items-center gap-4 py-4">
             <div class="w-8 h-8 border border-ink border-t-transparent animate-spin"></div>
             <p class="label text-stone">Preparando el pago seguro...</p>
@@ -482,10 +483,12 @@ const resumenPareja     = resumenGrupo('pareja');
           <div id="payment-ready" class="hidden w-full flex flex-col items-center gap-6">
             <div id="payment-summary" class="font-body text-sm text-stone w-full"></div>
             <div class="h-px bg-dust w-full"></div>
-            <a id="mp-checkout-btn" href="#" target="_blank" rel="noopener noreferrer"
-              class="btn-dark w-full text-center text-xs py-3.5">
-              Pagar con Flow
-            </a>
+            <!-- Apple Pay y Google Pay primero, una línea y después el resto (8 dic 2026, Vale). -->
+            <!-- Cada botón lleva directo a su medio en Flow (api/flow/medio.ts). -->
+            <div class="w-full">
+              <MediosDePago />
+              <p id="billetera-error" class="hidden font-body text-xs text-red-600 text-center mt-3" role="alert"></p>
+            </div>
             {manualPaymentEnabled && (
               <button id="manual-pay-btn" type="button"
                 class="w-full text-center font-body text-xs tracking-widest uppercase py-3.5 border border-dust text-stone hover:border-ink hover:text-ink transition-colors duration-200">
@@ -499,7 +502,7 @@ const resumenPareja     = resumenGrupo('pareja');
               </button>
             )}
             <p class="label text-stone leading-relaxed text-center">
-              Pago 100% seguro<br />Apple Pay · Google Pay · Webpay<br />MACH · Transferencia · Tarjetas
+              Pago 100% seguro con Flow
             </p>
             <p class="font-body text-xs text-stone leading-relaxed text-center">
               Tu hora queda reservada por <strong>25 minutos</strong> mientras completas el pago. Si no se paga en ese plazo, se libera para otra persona.
@@ -1652,7 +1655,7 @@ const resumenPareja     = resumenGrupo('pareja');
         <p class="text-xs text-stone mt-1">${state.sessionTitle} · ${formatDateEs(state.selectedDate)} · ${state.selectedTime}</p>
       `;
 
-      $('mp-checkout-btn').href = data.checkoutUrl;
+      // data.checkoutUrl (orden con todos los medios) ya no se muestra: cada botón crea la suya.
       // En modo local/desarrollo usar sandbox_init_point si está disponible
       // En producción usa checkoutUrl directamente
 
@@ -1674,22 +1677,48 @@ const resumenPareja     = resumenGrupo('pareja');
   // Antes de mandar a Flow se confirma que la hora sigue apartada para esta
   // paciente. Si se liberó (pasó el plazo) o la tomó otra persona, no se le
   // cobra nada y se le ofrecen horarios y WhatsApp.
-  document.getElementById('mp-checkout-btn')?.addEventListener('click', async (e) => {
-    const link = e.currentTarget;
-    const url = link.href;
-    if (!state.bookingId || !url || url.endsWith('#')) return; // sin reserva: comportamiento normal
-    e.preventDefault();
-    // Flow se abre en esta misma pestaña (abrir una nueva y después llenarla
-    // falla en iPhone y en el navegador de Instagram). Flow devuelve a la
-    // página de confirmación al terminar.
-    link.textContent = 'Abriendo el pago…';
-    let estado = 'ok';
+  const estadoReserva = async () => {
     try {
       const r = await fetch(`/api/bookings/estado?id=${encodeURIComponent(state.bookingId)}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-      estado = (await r.json()).estado || 'ok';
-    } catch (err) { estado = 'ok'; } // lento o sin conexión: se deja pagar (Flow igual valida)
-    if (estado === 'ok') { window.location.href = url; return; }
-    link.textContent = 'Pagar con Flow';
+      return (await r.json()).estado || 'ok';
+    } catch (err) { return 'ok'; } // lento o sin conexión: se deja pagar (Flow igual valida)
+  };
+
+  // Cada botón (Apple Pay / Google Pay, tarjeta, transferencia, MACH) crea una orden de Flow solo
+  // con ese medio y lleva directo a pagar (api/flow/medio.ts, 8 dic 2026). Antes de mandar a Flow
+  // se confirma que la hora sigue apartada (8 oct 2026). Flow se abre en esta misma pestaña (abrir
+  // una nueva falla en iPhone y en el navegador de Instagram) y vuelve a la confirmación al terminar.
+  const botonesPago = () => document.querySelectorAll('#payment-ready [data-medio]');
+  const textoBoton = (btn, on) => {
+    const t = btn.querySelector('[data-texto]');
+    if (!t) return;
+    if (on) { t.dataset.original = t.textContent; t.textContent = 'Abriendo el pago…'; }
+    else if (t.dataset.original) t.textContent = t.dataset.original;
+  };
+  const listoBotones = () => botonesPago().forEach((x) => { x.disabled = false; textoBoton(x, false); });
+  botonesPago().forEach((b) => b.addEventListener('click', async () => {
+    if (!state.bookingId) return;
+    const errEl = $('billetera-error');
+    errEl.classList.add('hidden');
+    botonesPago().forEach((x) => { x.disabled = true; });
+    textoBoton(b, true);
+    const estado = await estadoReserva();
+    if (estado !== 'ok') { listoBotones(); horaNoDisponible(estado); return; }
+    try {
+      const r = await fetch('/api/flow/medio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingId: state.bookingId, medio: b.dataset.medio }) });
+      const d = await r.json();
+      if (d.paymentUrl) { window.location.href = d.paymentUrl; return; }
+      if (d.pagada) { window.location.href = '/confirmacion'; return; }
+      if (d.vencida) { listoBotones(); horaNoDisponible(await estadoReserva()); return; }
+      throw new Error(d.error);
+    } catch (err) {
+      listoBotones();
+      errEl.textContent = (err && err.message) || 'No se pudo abrir el pago. Intenta de nuevo o elige otro medio.';
+      errEl.classList.remove('hidden');
+    }
+  }));
+
+  function horaNoDisponible(estado) {
     state.loadedSlots = {};
     let cuando = '';
     try { cuando = state.selectedDate ? ` el ${formatDateEs(state.selectedDate)}${state.selectedTime ? ` a las ${state.selectedTime}` : ''}` : ''; } catch (err2) { cuando = ''; }
@@ -1700,13 +1729,10 @@ const resumenPareja     = resumenGrupo('pareja');
       : 'Pasó el tiempo para pagar y la hora se está liberando. No te preocupes: no se te cobró nada. En unos minutos vuelve a aparecer en los horarios disponibles, o escríbeme por WhatsApp y te ayudo personalmente.';
     hide('payment-ready');
     show('payment-error');
-  });
+  }
 
   // Al volver desde Flow con "Atrás", el botón no debe quedar en "Abriendo el pago…".
-  window.addEventListener('pageshow', () => {
-    const b = document.getElementById('mp-checkout-btn');
-    if (b && b.textContent.includes('Abriendo')) b.textContent = 'Pagar con Flow';
-  });
+  window.addEventListener('pageshow', () => listoBotones());
 
   // ─── Volver a elegir hora (si la hora se ocupó o algo falló en el paso 4) ──
   document.getElementById('payment-back')?.addEventListener('click', () => {

@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 import Layout from '../../layouts/BaseLayout.astro';
+import MediosDePago from '../../components/pago/MediosDePago.astro';
 import { supabase } from '../../lib/supabase';
 import { getTotalOwedByEmail, manualChargeLabel } from '../../lib/debt';
 import { comprobanteEnRevision } from '../../lib/comprobantes';
@@ -136,15 +137,10 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
         </div>
 
         <h2 class="font-medium mb-3">¿Cómo quieres pagar?</h2>
-        <button type="button" id="btn-pagar" class="btn-dark w-full justify-center text-center">Pagar con tarjeta</button>
-        <p class="text-xs text-stone text-center mt-2">Débito, crédito, Apple Pay o Google Pay, en la página segura de Flow.</p>
+        <!-- Apple Pay y Google Pay primero, una línea y después el resto, cada uno directo a su
+             pago (8 dic 2026, Vale). La transferencia es la de siempre: datos y comprobante (22 nov). -->
+        <MediosDePago transferenciaManual={{ id: 'btn-transfer-toggle', controls: 'transfer-box' }} />
         <p id="pagar-error" class="hidden text-sm text-red-600 text-center mt-3"></p>
-
-        <!-- Transferencia: botón claro y pasos numerados (22 nov 2026, pedido de Vale). -->
-        <button type="button" id="btn-transfer-toggle" aria-expanded="false" aria-controls="transfer-box"
-          class="btn-outline w-full justify-center text-center mt-3">
-          Pagar por transferencia
-        </button>
         <div id="transfer-box" hidden class="mt-5 border border-dust rounded-lg p-5 text-left">
           <p class="font-medium mb-3">Pagar por transferencia</p>
           <ol class="list-decimal pl-5 text-sm flex flex-col gap-2 mb-5">
@@ -252,14 +248,22 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
 })();
 
 (function () {
-  const btn = document.getElementById('btn-pagar');
-  if (!btn) return;
+  const botones = Array.from(document.querySelectorAll('[data-medio]'));
+  if (!botones.length) return;
   const { patientId } = JSON.parse(pendingJson);
   const errEl = document.getElementById('pagar-error');
+  const texto = (btn, on) => {
+    const t = btn.querySelector('[data-texto]');
+    if (!t) return;
+    if (on) { t.dataset.original = t.textContent; t.textContent = 'Preparando el pago…'; }
+    else if (t.dataset.original) t.textContent = t.dataset.original;
+  };
+  const volver = () => botones.forEach((b) => { b.disabled = false; texto(b, false); });
 
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    btn.textContent = 'Preparando pago…';
+  // Cada botón lleva directo a su medio en Flow (medio → FLOW_MEDIOS, 8 dic 2026).
+  const pagar = async (btn) => {
+    botones.forEach((b) => { b.disabled = true; });
+    texto(btn, true);
     errEl.classList.add('hidden');
     try {
       const res = await fetch('/api/pagar-deuda', {
@@ -267,6 +271,7 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           patientId,
+          medio: btn.dataset.medio,
           // De qué anuncio llegó (si llegó por uno): ver /api/pagar-deuda.
           origen: (() => { try { return JSON.parse(localStorage.getItem('vo_origen') || 'null'); } catch { return null; } })(),
         }),
@@ -275,17 +280,18 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
       if (!res.ok || !data.ok) {
         errEl.textContent = data.error ?? 'No se pudo iniciar el pago. Intenta de nuevo.';
         errEl.classList.remove('hidden');
-        btn.disabled = false;
-        btn.textContent = 'Pagar con tarjeta';
+        volver();
         return;
       }
       window.location.href = data.paymentUrl;
     } catch {
       errEl.textContent = 'Error de conexión. Intenta de nuevo.';
       errEl.classList.remove('hidden');
-      btn.disabled = false;
-      btn.textContent = 'Pagar con tarjeta';
+      volver();
     }
-  });
+  };
+  botones.forEach((b) => b.addEventListener('click', () => pagar(b)));
+  // Al volver desde Flow con «Atrás», los botones no deben quedar apagados.
+  window.addEventListener('pageshow', volver);
 })();
 </script>
