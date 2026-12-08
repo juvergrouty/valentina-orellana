@@ -74,7 +74,6 @@ const jsonLd = {
       inLanguage: 'es-CL',
       dateModified: ACTUALIZADO,
       author: { '@type': 'Person', name: 'Valentina Orellana Jaramillo', jobTitle: 'Psicóloga', url: 'https://www.valentinaorellana.cl/sobre-mi' },
-      speakable: { '@type': 'SpeakableSpecification', cssSelector: ['[data-respuesta-directa]'] },
     },
     {
       '@type': 'FAQPage',
@@ -121,7 +120,7 @@ const jsonLd = {
       { n: '50 min', t: 'por sesión, con los dos' },
       ...(precioDesde ? [{ n: clp(precioDesde), t: 'por sesión, pago en línea' }] : []),
       { n: '2011', t: 'en ejercicio desde ese año' },
-      { n: '1 boleta', t: 'por sesión, para Isapre' },
+      { n: 'Boleta', t: 'para pedir reembolso en tu Isapre, según tu plan' },
     ]}
     ctaHref="/agenda?grupo=pareja"
     ctaTexto="Ver horarios para pareja"
