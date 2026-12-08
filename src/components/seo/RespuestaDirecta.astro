@@ -1,0 +1,39 @@
+---
+// Respuesta directa bajo el H1 (8 dic 2026). Estructura para Google y para
+// las respuestas de IA (Modo IA, ChatGPT, Copilot): primero una respuesta de
+// 40 a 60 palabras que diga qué es la cosa, con un dato con número; después
+// 3 a 5 ideas clave con números y la acción (reservar) antes de cualquier
+// introducción. Las IA citan este bloque tal cual, así que cada frase tiene
+// que tener sentido sola y los datos tienen que ser exactos.
+interface Dato { n: string; t: string }
+interface Props {
+  respuesta: string;
+  datos: Dato[];
+  ctaHref: string;
+  ctaTexto: string;
+  ctaId: string;
+  whatsappTexto: string;
+}
+const { respuesta, datos, ctaHref, ctaTexto, ctaId, whatsappTexto } = Astro.props;
+const wa = `https://wa.me/56972735696?text=${encodeURIComponent(whatsappTexto)}`;
+---
+
+<section class="bg-white border-b border-dust py-10 md:py-14">
+  <div class="container-site grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-14">
+    <div class="md:col-span-7">
+      <p class="body-text text-ink font-normal leading-relaxed" data-respuesta-directa>{respuesta}</p>
+      <div class="mt-7 flex flex-col sm:flex-row gap-3">
+        <a href={ctaHref} class="btn-dark justify-center" data-cta={`${ctaId}_respuesta_agenda`}>{ctaTexto}</a>
+        <a href={wa} target="_blank" rel="noopener" class="btn-outline justify-center" data-cta={`${ctaId}_respuesta_whatsapp`}>Escribir por WhatsApp</a>
+      </div>
+    </div>
+    <ul class="md:col-span-5 grid grid-cols-2 gap-x-6 gap-y-5 self-center" aria-label="Datos clave">
+      {datos.map(d => (
+        <li class="border-l-2 border-gold pl-4">
+          <p class="font-heading text-2xl md:text-3xl text-ink leading-none">{d.n}</p>
+          <p class="body-sm text-[#55524b] font-normal mt-1">{d.t}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>

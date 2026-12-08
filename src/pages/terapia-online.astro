@@ -2,7 +2,10 @@
 export const prerender = false;
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PageHero   from '../components/sections/PageHero.astro';
+import RespuestaDirecta from '../components/seo/RespuestaDirecta.astro';
+import BloqueAutora from '../components/seo/BloqueAutora.astro';
 import { supabase } from '../lib/supabase';
+import { ACTUALIZADO } from '../data/consulta';
 
 // Página de terapia online (SEO, 4 nov 2026): quien busca "psicóloga online"
 // o "terapia online Chile" no tenía una página propia. Misma estructura que
@@ -56,6 +59,15 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@graph': [
     {
+      '@type': 'WebPage',
+      '@id': 'https://www.valentinaorellana.cl/terapia-online#pagina',
+      url: 'https://www.valentinaorellana.cl/terapia-online',
+      name: 'Psicóloga online en Chile',
+      inLanguage: 'es-CL',
+      dateModified: ACTUALIZADO,
+      author: { '@type': 'Person', name: 'Valentina Orellana Jaramillo', jobTitle: 'Psicóloga', url: 'https://www.valentinaorellana.cl/sobre-mi' },
+    },
+    {
       '@type': 'FAQPage',
       mainEntity: faq.map(f => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
     },
@@ -88,17 +100,31 @@ const jsonLd = {
 
   <PageHero
     label="Terapia online · Todo Chile"
-    title="Terapia online"
+    title="Psicóloga online en Chile"
     description="Sesiones por videollamada para adultos y parejas, desde cualquier lugar de Chile."
     image="/images/consulta-puerta-1600.webp"
     imageMobile="/images/consulta-puerta-800.webp"
   />
 
+  <RespuestaDirecta
+    respuesta={`La terapia online es psicoterapia por videollamada, con la misma duración, confidencialidad y enfoque que la presencial. Atiendo a adultos y parejas de todo Chile por Google Meet, en sesiones de 50 minutos${precioIndividual ? `: ${clp(precioIndividual)} la individual` : ''}${precioPareja ? ` y ${clp(precioPareja)} la de pareja` : ''}, con boleta para reembolso en tu Isapre.`}
+    datos={[
+      { n: '50 min', t: 'por sesión' },
+      ...(precioIndividual ? [{ n: clp(precioIndividual), t: 'sesión individual' }] : []),
+      ...(precioPareja ? [{ n: clp(precioPareja), t: 'sesión de pareja' }] : []),
+      { n: '2011', t: 'en ejercicio desde ese año' },
+    ]}
+    ctaHref="/agenda"
+    ctaTexto="Ver horarios online"
+    ctaId="online"
+    whatsappTexto="Hola Valentina, quiero consultar por terapia online."
+  />
+
   <section class="bg-sand py-16 md:py-24">
     <div class="container-site grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-16">
       <div class="md:col-span-5">
-        <p class="label mb-3">¿Para quién es?</p>
-        <h2 class="section-title">Terapia sin traslados, con el mismo cuidado</h2>
+        <p class="label mb-3">Sin traslados</p>
+        <h2 class="section-title">¿Para quién es la terapia online?</h2>
       </div>
       <div class="md:col-span-7">
         <p class="body-text text-[#4a4842] font-normal mb-6">
@@ -116,7 +142,7 @@ const jsonLd = {
   <section class="bg-white border-t border-dust py-16 md:py-24">
     <div class="container-site">
       <p class="label mb-3">Qué trabajamos</p>
-      <h2 class="section-title mb-6 max-w-2xl">Lo que suelen traer las personas a la terapia online</h2>
+      <h2 class="section-title mb-6 max-w-2xl">¿Qué se puede trabajar en terapia online?</h2>
       <p class="body-text text-[#4a4842] font-normal mb-10 md:mb-14 max-w-3xl">
         Trabajo con un enfoque sistémico: miro lo que te pasa en relación con tu historia, tus vínculos y el momento que estás viviendo, en vez de tratar cada síntoma por separado.
       </p>
@@ -137,7 +163,7 @@ const jsonLd = {
   <section class="bg-warm border-y border-dust py-16 md:py-24">
     <div class="container-site">
       <p class="label mb-3">Cómo funciona</p>
-      <h2 class="section-title mb-10 md:mb-14 max-w-2xl">Tres pasos para empezar</h2>
+      <h2 class="section-title mb-10 md:mb-14 max-w-2xl">¿Cómo funciona una sesión online?</h2>
       <ol class="grid grid-cols-1 md:grid-cols-3 gap-8">
         {pasos.map(p => (
           <li class="bg-white border border-dust rounded-[6px] p-7">
@@ -154,7 +180,7 @@ const jsonLd = {
     <div class="container-site grid grid-cols-1 md:grid-cols-2 gap-10 md:gap-16">
       <div>
         <p class="label mb-3">Valores</p>
-        <h2 class="section-title mb-6">Sesiones de 50 minutos</h2>
+        <h2 class="section-title mb-6">¿Cuánto cuesta la terapia online?</h2>
         {precioIndividual && <p class="body-text text-ink font-medium mb-2">Individual: {clp(precioIndividual)} por sesión.</p>}
         {precioPareja && <p class="body-text text-ink font-medium mb-4">Pareja: {clp(precioPareja)} por sesión.</p>}
         <p class="body-sm text-[#55524b] font-normal">Por cada sesión recibes boleta de honorarios para pedir reembolso en tu Isapre o seguro complementario, según tu plan.</p>
@@ -169,7 +195,7 @@ const jsonLd = {
   <section class="bg-warm border-t border-dust py-16 md:py-24">
     <div class="container-site max-w-3xl">
       <p class="label mb-3">Preguntas frecuentes</p>
-      <h2 class="section-title mb-8">Lo que suelen preguntarme</h2>
+      <h2 class="section-title mb-8">Preguntas frecuentes sobre terapia online</h2>
       <div class="divide-y divide-dust border-y border-dust">
         {faq.map(f => (
           <details class="group py-5">
@@ -191,4 +217,11 @@ const jsonLd = {
       </div>
     </div>
   </section>
+
+  <BloqueAutora relacionadas={[
+    { href: '/terapia-individual-adultos', t: 'Terapia individual para adultos' },
+    { href: '/terapia-de-pareja-las-condes', t: 'Terapia de pareja en Las Condes' },
+    { href: '/terapia-con-plan-claro', t: 'Cómo trabajo' },
+    { href: '/precios', t: 'Precios' },
+  ]} />
 </BaseLayout>
