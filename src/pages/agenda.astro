@@ -488,7 +488,7 @@ const resumenPareja     = resumenGrupo('pareja');
               <Billeteras />
               <a id="mp-checkout-btn" href="#" target="_blank" rel="noopener noreferrer"
                 class="btn-outline w-full text-center text-xs py-3.5 mt-5">
-                Tarjeta, transferencia o MACH
+                Tarjeta o transferencia
               </a>
               <p id="billetera-error" class="hidden font-body text-xs text-red-600 text-center mt-3" role="alert"></p>
             </div>
@@ -1680,7 +1680,7 @@ const resumenPareja     = resumenGrupo('pareja');
   // Antes de mandar a Flow se confirma que la hora sigue apartada para esta
   // paciente. Si se liberó (pasó el plazo) o la tomó otra persona, no se le
   // cobra nada y se le ofrecen horarios y WhatsApp.
-  const TEXTO_OTROS_MEDIOS = 'Tarjeta, transferencia o MACH';
+  const TEXTO_OTROS_MEDIOS = 'Tarjeta o transferencia';
   const estadoReserva = async () => {
     try {
       const r = await fetch(`/api/bookings/estado?id=${encodeURIComponent(state.bookingId)}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
@@ -1722,7 +1722,7 @@ const resumenPareja     = resumenGrupo('pareja');
       throw new Error(d.error);
     } catch (err) {
       listo();
-      errEl.textContent = (err && err.message) || 'No se pudo abrir Apple Pay o Google Pay. Usa «Tarjeta, transferencia o MACH».';
+      errEl.textContent = (err && err.message) || 'No se pudo abrir Apple Pay o Google Pay. Usa «Tarjeta o transferencia».';
       errEl.classList.remove('hidden');
     }
   }));
