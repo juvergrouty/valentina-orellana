@@ -1,0 +1,40 @@
+---
+// Bloque de confianza («Quién te atiende») al final de las páginas de servicio (8 dic 2026):
+// autora real con credenciales verificables, fecha de actualización, fuentes
+// oficiales y enlaces a páginas relacionadas. Google y las IA lo usan para
+// decidir si citar la página.
+import { ACTUALIZADO } from '../../data/consulta';
+interface Enlace { href: string; t: string }
+interface Props { relacionadas: Enlace[] }
+const { relacionadas } = Astro.props;
+const fecha = new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Santiago' })
+  .format(new Date(`${ACTUALIZADO}T12:00:00-03:00`));
+---
+
+<section class="bg-sand border-t border-dust py-12 md:py-16">
+  <div class="container-site max-w-3xl">
+    <div class="flex gap-5 items-start">
+      <img src="/images/valentina-retrato-200.webp" alt="Valentina Orellana, psicóloga" width="72" height="72" class="rounded-full shrink-0 object-cover w-[72px] h-[72px]" loading="lazy" onerror="this.style.display='none'" />
+      <div>
+        <p class="label mb-2">Quién te atiende</p>
+        <p class="body-text text-ink font-medium">Valentina Orellana Jaramillo, psicóloga de adultos y parejas</p>
+        <p class="body-sm text-[#55524b] font-normal mt-2">
+          Psicóloga de la Universidad del Desarrollo, en ejercicio desde 2011. Registro N° 360070 en la
+          <a href="https://rnpi.superdesalud.gob.cl/" target="_blank" rel="noopener" class="text-forest underline underline-offset-4 hover:text-ink">Superintendencia de Salud</a>.
+          Atiende presencial en Las Condes y online para todo Chile.
+          <a href="/sobre-mi" class="text-forest underline underline-offset-4 hover:text-ink">Más sobre mí</a> ·
+          <a href="/opiniones" class="text-forest underline underline-offset-4 hover:text-ink">Opiniones de pacientes</a>
+        </p>
+        <p class="body-sm text-[#55524b] font-normal mt-3">Actualizado el <time datetime={ACTUALIZADO}>{fecha}</time>.</p>
+      </div>
+    </div>
+    <div class="mt-8">
+      <p class="card-title text-lg mb-3">Páginas relacionadas</p>
+      <ul class="flex flex-wrap gap-x-6 gap-y-2">
+        {relacionadas.map(l => (
+          <li class="body-sm"><a href={l.href} class="text-forest underline underline-offset-4 hover:text-ink">{l.t}</a></li>
+        ))}
+      </ul>
+    </div>
+  </div>
+</section>

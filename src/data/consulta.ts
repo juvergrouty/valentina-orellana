@@ -50,3 +50,8 @@ export const PERFILES = {
   // Perfil personal (16 oct 2026): solo en el JSON-LD de la persona.
   linkedin:       'https://www.linkedin.com/in/valentina-orellana-jaramillo-575971161/',
 };
+
+// Fecha de la última revisión del contenido de las páginas de servicio
+// (bloque «Quién escribe» y dateModified en los datos estructurados).
+// Cambiarla solo cuando de verdad se revise el contenido.
+export const ACTUALIZADO = '2026-12-08';
