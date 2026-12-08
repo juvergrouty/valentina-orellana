@@ -1495,3 +1495,28 @@ export async function sendAvisoAsistente(adminEmail: string, d: { urgente: boole
   if (res.error) return { sent: false, reason: res.error.message };
   return { sent: true };
 }
+
+// ─── Respaldo semanal cifrado (7 dic 2026) ───────────────────────────────────
+// Adjunto ya cifrado con age (src/lib/respaldoEjecutar.ts). El correo no lleva datos de pacientes:
+// solo fecha, totales y cómo abrirlo. El destino lo fija respaldo.ts (CORREO_RESPALDO), no el panel.
+export async function enviarRespaldoCifrado(opts: {
+  to: string;
+  subject: string;
+  texto: string;
+  filename: string;
+  contenidoBase64: string;
+}): Promise<{ sent: boolean; reason?: string }> {
+  const client = getResend();
+  if (!client) return { sent: false, reason: 'RESEND_API_KEY no configurado' };
+  const parrafos = opts.texto.split('\n\n').map((p) => `<p style="font-size:0.9rem;line-height:1.6;color:#4A4840;margin:0 0 0.9rem;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+  const res = await client.emails.send({
+    from: FROM,
+    to: opts.to,
+    subject: opts.subject,
+    html: `<div style="font-family:'Inter',Arial,sans-serif;max-width:560px;margin:0 auto;padding:2rem;color:#1A1A18;background:#FAF7F4;">${LOGO_HEADER}<h1 style="font-family:Georgia,serif;font-size:1.3rem;font-weight:400;margin:0 0 0.9rem;">Respaldo cifrado de tu consulta</h1>${parrafos}</div>`,
+    text: opts.texto,
+    attachments: [{ filename: opts.filename, content: opts.contenidoBase64 }],
+  });
+  await logEmail('email/respaldo', opts.to, opts.subject, !res.error, res.error?.message);
+  return res.error ? { sent: false, reason: res.error.message } : { sent: true };
+}

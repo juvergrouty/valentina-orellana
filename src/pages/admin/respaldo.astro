@@ -1,0 +1,230 @@
+---
+export const prerender = false;
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import { supabase } from '../../lib/supabase';
+import { CLAVE_ESTADO, CLAVE_LLAVE, CORREO_RESPALDO, esLlavePublicaAge, huellaLlave, leerEstado } from '../../lib/respaldo';
+
+// "Respaldo de pacientes" (pedido por Valentina, 7 dic 2026). Diseño y reglas en src/lib/respaldo.ts.
+// 1) Crear la llave: se genera EN ESTE NAVEGADOR. La privada se muestra una sola vez y nunca se envía.
+// 2) Estado del último respaldo y botón "Enviar ahora".
+// 3) Abrir un respaldo: se descifra EN ESTE NAVEGADOR con la llave privada (prueba de restauración).
+
+const { data: filas } = await supabase.from('settings').select('key, value').in('key', [CLAVE_LLAVE, CLAVE_ESTADO]);
+const valor = (k: string) => filas?.find((f) => f.key === k)?.value ?? null;
+const llave = String(valor(CLAVE_LLAVE) ?? '').trim();
+const tieneLlave = esLlavePublicaAge(llave);
+const huella = tieneLlave ? huellaLlave(llave) : '';
+const estado = leerEstado(valor(CLAVE_ESTADO));
+const fechaHora = (iso: string) => new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const mb = (b?: number) => `${((b ?? 0) / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+---
+
+<AdminLayout title="Respaldo de pacientes" current="/admin/mas">
+  <div class="rsp">
+    <header>
+      <p class="eyebrow">Ajustes</p>
+      <h1>Respaldo de pacientes</h1>
+      <p class="sub">Cada domingo de madrugada tu página arma una copia completa de tus pacientes (fichas, consentimientos, notas, resúmenes y transcripciones), la cifra con tu llave y la manda a <strong>{CORREO_RESPALDO}</strong>. Solo tú puedes abrirla.</p>
+    </header>
+
+    <section class="card" id="paso-llave">
+      <h2>1. Tu llave</h2>
+      {tieneLlave ? (
+        <>
+          <p class="ok">✓ Llave creada. Termina en <code>…{huella}</code>.</p>
+          <p class="nota">Tu llave privada está guardada solo donde tú la guardaste. Sin ella los respaldos no se pueden abrir.</p>
+          <details>
+            <summary>Cambiar la llave</summary>
+            <p class="nota">Solo si perdiste la anterior o crees que alguien la vio. Los respaldos viejos se siguen abriendo solo con la llave vieja.</p>
+            <button type="button" class="btn btn-outline" id="btn-generar" data-reemplazar="1">Crear una llave nueva</button>
+          </details>
+        </>
+      ) : (
+        <>
+          <p>Primero crea tu llave. Se crea en este computador y la parte privada nunca se envía a internet.</p>
+          <button type="button" class="btn btn-dark" id="btn-generar">Crear mi llave</button>
+        </>
+      )}
+
+      <div id="llave-nueva" hidden>
+        <p class="alerta"><strong>Guárdala ahora en dos lugares.</strong> Es la única vez que se muestra. Si la pierdes, nadie (ni Claude, ni Google) puede abrir tus respaldos.</p>
+        <ol class="pasos">
+          <li>En tu iPhone o Mac: app <strong>Contraseñas</strong> → nueva contraseña → sitio «respaldo pacientes» → pega la llave en la contraseña.</li>
+          <li>Y escríbela o imprímela en papel, guardada en tu casa.</li>
+        </ol>
+        <textarea id="llave-privada" readonly rows="3" spellcheck="false" aria-label="Tu llave privada"></textarea>
+        <div class="fila">
+          <button type="button" class="btn btn-outline" id="btn-copiar">Copiar llave</button>
+          <span id="copiado" class="nota" aria-live="polite"></span>
+        </div>
+        <label class="campo">Para confirmar, escribe los <strong>últimos 6 caracteres</strong> de tu llave (desde donde la guardaste):
+          <input id="confirmar-fin" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" inputmode="text" />
+        </label>
+        <button type="button" class="btn btn-dark" id="btn-guardar" disabled>Ya la guardé, activar respaldo</button>
+        <p id="msg-llave" class="nota" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Último respaldo</h2>
+      {!estado && <p class="nota">Todavía no se ha enviado ningún respaldo.</p>}
+      {estado && estado.ok && (
+        <p class="ok">✓ Enviado el {fechaHora(estado.at)}: {estado.fichas} fichas, {estado.tablas} tablas, {mb(estado.bytes)}{(estado.partes ?? 1) > 1 ? ` en ${estado.partes} correos` : ''}.{estado.fichasConError ? ` ${estado.fichasConError} fichas no se pudieron armar.` : ''}</p>
+      )}
+      {estado && !estado.ok && (
+        <p class="error">✗ Falló el {fechaHora(estado.at)}: {estado.error}</p>
+      )}
+      <p class="nota">Próximo: domingo de madrugada, automático.</p>
+      <button type="button" class="btn btn-outline" id="btn-enviar" disabled={!tieneLlave}>Enviar un respaldo ahora</button>
+      <p id="msg-enviar" class="nota" aria-live="polite">{tieneLlave ? 'Tarda uno o dos minutos.' : 'Primero crea tu llave.'}</p>
+    </section>
+
+    <section class="card">
+      <h2>3. Abrir un respaldo</h2>
+      <p class="nota">Descarga el adjunto desde {CORREO_RESPALDO}, elígelo aquí y pega tu llave privada. Se abre en este computador, nada se envía.</p>
+      <label class="campo">Archivo del respaldo (.age)
+        <input type="file" id="archivo-age" accept=".age" />
+      </label>
+      <label class="campo">Tu llave privada
+        <textarea id="llave-abrir" rows="2" spellcheck="false" autocomplete="off" placeholder="AGE-SECRET-KEY-1…"></textarea>
+      </label>
+      <button type="button" class="btn btn-dark" id="btn-abrir">Abrir</button>
+      <p id="msg-abrir" class="nota" aria-live="polite"></p>
+      <div id="resultado-abrir" hidden>
+        <p class="ok" id="resumen-abrir"></p>
+        <a id="descargar-zip" class="btn btn-outline" download>Descargar el respaldo abierto (.zip)</a>
+        <p class="nota">Ábrelo solo en tu computador y bórralo de Descargas cuando termines.</p>
+      </div>
+    </section>
+  </div>
+</AdminLayout>
+
+<style>
+  .rsp { max-width: 640px; margin: 0 auto; padding: 1.5rem 1.1rem 3rem; display: flex; flex-direction: column; gap: 1.1rem; }
+  .eyebrow { margin: 0; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--stone); }
+  h1 { font-size: 1.45rem; margin: 0.2rem 0 0.4rem; line-height: 1.25; }
+  h2 { font-size: 1.08rem; margin: 0 0 0.6rem; }
+  .sub { margin: 0; color: var(--stone); line-height: 1.55; overflow-wrap: anywhere; }
+  .card { border: 1px solid var(--dust); border-radius: 10px; padding: 1.15rem; background: #fff; display: flex; flex-direction: column; gap: 0.7rem; }
+  .card p { margin: 0; line-height: 1.5; }
+  .nota { font-size: 0.88rem; color: var(--stone); overflow-wrap: anywhere; }
+  .ok { color: #2f5d34; }
+  .error { color: #991b1b; overflow-wrap: anywhere; }
+  .alerta { background: #fff7e6; border: 1px solid #f0d49a; border-radius: 8px; padding: 0.7rem 0.8rem; }
+  .pasos { margin: 0; padding-left: 1.2rem; line-height: 1.5; font-size: 0.92rem; display: flex; flex-direction: column; gap: 0.3rem; }
+  textarea, input[type="file"], .campo input { width: 100%; box-sizing: border-box; font: inherit; }
+  textarea { font-family: ui-monospace, Menlo, monospace; font-size: 0.85rem; padding: 0.6rem; border: 1px solid var(--dust); border-radius: 8px; word-break: break-all; resize: vertical; }
+  .campo { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.92rem; }
+  .campo input:not([type="file"]) { padding: 0.6rem; border: 1px solid var(--dust); border-radius: 8px; font-family: ui-monospace, Menlo, monospace; letter-spacing: 0.1em; text-transform: uppercase; }
+  .fila { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+  .rsp .btn { align-self: flex-start; font-size: 0.95rem !important; padding: 0.7rem 1.1rem !important; }
+  .rsp .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details[open] { display: flex; flex-direction: column; gap: 0.6rem; }
+  code { font-size: 0.9em; }
+</style>
+
+<script>
+  import { Decrypter, generateIdentity, identityToRecipient } from 'age-encryption';
+
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
+  const post = async (body: unknown) => {
+    const r = await fetch('/api/admin/respaldo', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Panel': '1' }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    return { status: r.status, ...d } as { status: number; ok?: boolean; error?: string; reemplazar?: boolean; confirmar?: string };
+  };
+
+  // ── 1. Crear la llave (en este navegador) ──
+  let privada = '';
+  let publica = '';
+  const reemplazo = $('btn-generar')?.dataset.reemplazar === '1';
+  $('btn-generar')?.addEventListener('click', async () => {
+    if (reemplazo && !confirm('¿Crear una llave nueva? Los respaldos que ya tienes solo se abren con la llave anterior.')) return;
+    privada = await generateIdentity();
+    publica = await identityToRecipient(privada);
+    ($('llave-privada') as HTMLTextAreaElement).value = privada;
+    $('llave-nueva')!.hidden = false;
+    $('btn-generar')!.setAttribute('disabled', '');
+    $('llave-nueva')!.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('btn-copiar')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(privada); $('copiado')!.textContent = 'Copiada. Pégala en la app Contraseñas.'; }
+    catch { ($('llave-privada') as HTMLTextAreaElement).select(); $('copiado')!.textContent = 'Selecciónala y cópiala a mano.'; }
+  });
+  const fin = $('confirmar-fin') as HTMLInputElement | null;
+  fin?.addEventListener('input', () => {
+    const ok = !!privada && fin.value.trim().toUpperCase() === privada.slice(-6);
+    ($('btn-guardar') as HTMLButtonElement).disabled = !ok;
+    $('msg-llave')!.textContent = fin.value.length === 6 && !ok ? 'No coincide. Revisa lo que guardaste.' : '';
+  });
+  $('btn-guardar')?.addEventListener('click', async () => {
+    const b = $('btn-guardar') as HTMLButtonElement;
+    b.disabled = true;
+    $('msg-llave')!.textContent = 'Guardando…';
+    const r = await post({ accion: 'guardar_llave', llave: publica, confirmo: true, reemplazar: reemplazo });
+    if (r.ok) {
+      ($('llave-privada') as HTMLTextAreaElement).value = '';
+      privada = '';
+      $('msg-llave')!.textContent = '✓ Listo. El respaldo quedó activo.';
+      setTimeout(() => location.reload(), 1200);
+    } else {
+      b.disabled = false;
+      $('msg-llave')!.textContent = r.confirmar ? 'Falta confirmar con tu passkey: entra a Seguridad y vuelve.' : (r.error ?? 'No se pudo guardar.');
+    }
+  });
+
+  // ── 2. Enviar ahora ──
+  $('btn-enviar')?.addEventListener('click', async () => {
+    const b = $('btn-enviar') as HTMLButtonElement;
+    b.disabled = true;
+    $('msg-enviar')!.textContent = 'Armando y cifrando el respaldo… (uno o dos minutos, no cierres la página)';
+    const r = await post({ accion: 'enviar_ahora' });
+    $('msg-enviar')!.textContent = r.ok ? '✓ Enviado. Revisa la casilla de respaldo.' : (r.error ?? 'No se pudo enviar.');
+    if (r.ok) setTimeout(() => location.reload(), 1500); else b.disabled = false;
+  });
+
+  // ── 3. Abrir un respaldo (en este navegador) ──
+  function nombresZip(z: Uint8Array): string[] {
+    const v = new DataView(z.buffer, z.byteOffset, z.byteLength);
+    let eocd = -1;
+    for (let i = z.length - 22; i >= Math.max(0, z.length - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('zip');
+    const total = v.getUint16(eocd + 10, true);
+    let p = v.getUint32(eocd + 16, true);
+    const td = new TextDecoder();
+    const nombres: string[] = [];
+    for (let k = 0; k < total && v.getUint32(p, true) === 0x02014b50; k++) {
+      const n = v.getUint16(p + 28, true), x = v.getUint16(p + 30, true), c = v.getUint16(p + 32, true);
+      nombres.push(td.decode(z.subarray(p + 46, p + 46 + n)));
+      p += 46 + n + x + c;
+    }
+    return nombres;
+  }
+  $('btn-abrir')?.addEventListener('click', async () => {
+    const msg = $('msg-abrir')!;
+    $('resultado-abrir')!.hidden = true;
+    const archivo = ($('archivo-age') as HTMLInputElement).files?.[0];
+    const llave = ($('llave-abrir') as HTMLTextAreaElement).value.trim().toUpperCase();
+    if (!archivo) { msg.textContent = 'Elige el archivo del respaldo.'; return; }
+    if (!/^AGE-SECRET-KEY-1[0-9A-Z]{58}$/.test(llave)) { msg.textContent = 'La llave debe empezar con AGE-SECRET-KEY-1 (revisa que esté completa).'; return; }
+    msg.textContent = 'Abriendo…';
+    try {
+      const d = new Decrypter();
+      d.addIdentity(llave);
+      const zip = await d.decrypt(new Uint8Array(await archivo.arrayBuffer()));
+      const nombres = nombresZip(zip);
+      const fichas = new Set(nombres.filter((n) => n.startsWith('fichas/')).map((n) => n.split('/')[1])).size;
+      const tablas = nombres.filter((n) => n.startsWith('00-tablas/')).length;
+      $('resumen-abrir')!.textContent = `✓ Se abrió bien: ${fichas} ${fichas === 1 ? 'ficha' : 'fichas'} y ${tablas} ${tablas === 1 ? 'tabla' : 'tablas'}.`;
+      const a = $('descargar-zip') as HTMLAnchorElement;
+      if (a.href) URL.revokeObjectURL(a.href);
+      a.href = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
+      a.download = archivo.name.replace(/\.age$/i, '') || 'respaldo.zip';
+      $('resultado-abrir')!.hidden = false;
+      msg.textContent = '';
+      ($('llave-abrir') as HTMLTextAreaElement).value = '';
+    } catch {
+      msg.textContent = 'No se pudo abrir. Revisa que sea el archivo correcto y la llave con que se creó.';
+    }
+  });
+</script>
