@@ -89,6 +89,12 @@ export interface FlowStatus {
 // llegue el aviso de pago de Flow.
 export const PUBLIC_PAY_TIMEOUT_SECONDS = 25 * 60;
 
+// Medio de pago de Flow para ir directo a una página (8 dic 2026). Sin
+// paymentMethod Flow muestra la lista de todos los medios activos. Con 147
+// (FlowPay) abre de inmediato la página con los botones de Apple Pay y Google
+// Pay arriba. Se usa en los botones «Apple Pay» y «Google Pay» del portal.
+export const FLOW_MEDIO_BILLETERAS = 147;
+
 export async function createPaymentOrder(opts: {
   subject:          string;
   amount:           number;
@@ -102,6 +108,8 @@ export async function createPaymentOrder(opts: {
   // así que el link debe vencer antes (si no, un pago tardío revive una hora
   // ya liberada, o ya tomada por otra persona).
   timeoutSeconds?:  number;
+  // Id del medio de pago de Flow (FLOW_MEDIO_BILLETERAS). Sin esto: todos.
+  paymentMethod?:   number;
 }): Promise<FlowOrder> {
   const base      = opts.baseUrl ?? FLOW_BASE_URL;
   const isSandbox = base === FLOW_URLS.sandbox;
@@ -118,6 +126,7 @@ export async function createPaymentOrder(opts: {
     commerceOrder:   opts.orderId,
   };
   if (opts.timeoutSeconds) params.timeout = opts.timeoutSeconds;
+  if (opts.paymentMethod) params.paymentMethod = opts.paymentMethod;
 
   const res = await fetch(`${base}/payment/create`, {
     method:  'POST',

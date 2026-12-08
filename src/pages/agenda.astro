@@ -2,6 +2,7 @@
 export const prerender = false;
 import BaseLayout from '../layouts/BaseLayout.astro';
 import CamposContacto from '../components/CamposContacto.astro';
+import Billeteras from '../components/pago/Billeteras.astro';
 import { supabase } from '../lib/supabase';
 import { getCachedReviews } from '../lib/googleReviews';
 
@@ -482,10 +483,15 @@ const resumenPareja     = resumenGrupo('pareja');
           <div id="payment-ready" class="hidden w-full flex flex-col items-center gap-6">
             <div id="payment-summary" class="font-body text-sm text-stone w-full"></div>
             <div class="h-px bg-dust w-full"></div>
-            <a id="mp-checkout-btn" href="#" target="_blank" rel="noopener noreferrer"
-              class="btn-dark w-full text-center text-xs py-3.5">
-              Pagar con Flow
-            </a>
+            <!-- Apple Pay y Google Pay primero, una línea y después el resto (8 dic 2026, Vale). -->
+            <div class="w-full">
+              <Billeteras />
+              <a id="mp-checkout-btn" href="#" target="_blank" rel="noopener noreferrer"
+                class="btn-outline w-full text-center text-xs py-3.5 mt-5">
+                Tarjeta, transferencia o MACH
+              </a>
+              <p id="billetera-error" class="hidden font-body text-xs text-red-600 text-center mt-3" role="alert"></p>
+            </div>
             {manualPaymentEnabled && (
               <button id="manual-pay-btn" type="button"
                 class="w-full text-center font-body text-xs tracking-widest uppercase py-3.5 border border-dust text-stone hover:border-ink hover:text-ink transition-colors duration-200">
@@ -499,7 +505,7 @@ const resumenPareja     = resumenGrupo('pareja');
               </button>
             )}
             <p class="label text-stone leading-relaxed text-center">
-              Pago 100% seguro<br />Apple Pay · Google Pay · Webpay<br />MACH · Transferencia · Tarjetas
+              Pago 100% seguro con Flow
             </p>
             <p class="font-body text-xs text-stone leading-relaxed text-center">
               Tu hora queda reservada por <strong>25 minutos</strong> mientras completas el pago. Si no se paga en ese plazo, se libera para otra persona.
@@ -1674,6 +1680,13 @@ const resumenPareja     = resumenGrupo('pareja');
   // Antes de mandar a Flow se confirma que la hora sigue apartada para esta
   // paciente. Si se liberó (pasó el plazo) o la tomó otra persona, no se le
   // cobra nada y se le ofrecen horarios y WhatsApp.
+  const TEXTO_OTROS_MEDIOS = 'Tarjeta, transferencia o MACH';
+  const estadoReserva = async () => {
+    try {
+      const r = await fetch(`/api/bookings/estado?id=${encodeURIComponent(state.bookingId)}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
+      return (await r.json()).estado || 'ok';
+    } catch (err) { return 'ok'; } // lento o sin conexión: se deja pagar (Flow igual valida)
+  };
   document.getElementById('mp-checkout-btn')?.addEventListener('click', async (e) => {
     const link = e.currentTarget;
     const url = link.href;
@@ -1683,13 +1696,38 @@ const resumenPareja     = resumenGrupo('pareja');
     // falla en iPhone y en el navegador de Instagram). Flow devuelve a la
     // página de confirmación al terminar.
     link.textContent = 'Abriendo el pago…';
-    let estado = 'ok';
-    try {
-      const r = await fetch(`/api/bookings/estado?id=${encodeURIComponent(state.bookingId)}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-      estado = (await r.json()).estado || 'ok';
-    } catch (err) { estado = 'ok'; } // lento o sin conexión: se deja pagar (Flow igual valida)
+    const estado = await estadoReserva();
     if (estado === 'ok') { window.location.href = url; return; }
-    link.textContent = 'Pagar con Flow';
+    link.textContent = TEXTO_OTROS_MEDIOS;
+    horaNoDisponible(estado);
+  });
+
+  // Apple Pay / Google Pay: orden de Flow solo con FlowPay, que abre directo la
+  // página con esos botones (api/flow/billetera.ts, 8 dic 2026).
+  document.querySelectorAll('#payment-ready [data-billetera]').forEach((b) => b.addEventListener('click', async () => {
+    if (!state.bookingId) return;
+    const botones = document.querySelectorAll('#payment-ready [data-billetera]');
+    const errEl = $('billetera-error');
+    errEl.classList.add('hidden');
+    botones.forEach((x) => { x.disabled = true; });
+    const listo = () => botones.forEach((x) => { x.disabled = false; });
+    const estado = await estadoReserva();
+    if (estado !== 'ok') { listo(); horaNoDisponible(estado); return; }
+    try {
+      const r = await fetch('/api/flow/billetera', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingId: state.bookingId }) });
+      const d = await r.json();
+      if (d.paymentUrl) { window.location.href = d.paymentUrl; return; }
+      if (d.pagada) { window.location.href = '/confirmacion'; return; }
+      if (d.vencida) { listo(); horaNoDisponible(await estadoReserva()); return; }
+      throw new Error(d.error);
+    } catch (err) {
+      listo();
+      errEl.textContent = (err && err.message) || 'No se pudo abrir Apple Pay o Google Pay. Usa «Tarjeta, transferencia o MACH».';
+      errEl.classList.remove('hidden');
+    }
+  }));
+
+  function horaNoDisponible(estado) {
     state.loadedSlots = {};
     let cuando = '';
     try { cuando = state.selectedDate ? ` el ${formatDateEs(state.selectedDate)}${state.selectedTime ? ` a las ${state.selectedTime}` : ''}` : ''; } catch (err2) { cuando = ''; }
@@ -1700,12 +1738,13 @@ const resumenPareja     = resumenGrupo('pareja');
       : 'Pasó el tiempo para pagar y la hora se está liberando. No te preocupes: no se te cobró nada. En unos minutos vuelve a aparecer en los horarios disponibles, o escríbeme por WhatsApp y te ayudo personalmente.';
     hide('payment-ready');
     show('payment-error');
-  });
+  }
 
   // Al volver desde Flow con "Atrás", el botón no debe quedar en "Abriendo el pago…".
   window.addEventListener('pageshow', () => {
     const b = document.getElementById('mp-checkout-btn');
-    if (b && b.textContent.includes('Abriendo')) b.textContent = 'Pagar con Flow';
+    if (b && b.textContent.includes('Abriendo')) b.textContent = TEXTO_OTROS_MEDIOS;
+    document.querySelectorAll('#payment-ready [data-billetera]').forEach((x) => { x.disabled = false; });
   });
 
   // ─── Volver a elegir hora (si la hora se ocupó o algo falló en el paso 4) ──

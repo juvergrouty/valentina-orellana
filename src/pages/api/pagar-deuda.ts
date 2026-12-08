@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { supabase } from '../../lib/supabase';
 import { getTotalOwedByEmail, tagBookingsWithPaymentToken, manualChargeLabel } from '../../lib/debt';
-import { createPaymentOrder, FLOW_URLS } from '../../lib/flow';
+import { createPaymentOrder, FLOW_URLS, FLOW_MEDIO_BILLETERAS } from '../../lib/flow';
 import { logError } from '../../lib/logger';
 import { comprobanteEnRevision } from '../../lib/comprobantes';
 import { limpiarOrigen } from '../../lib/origen';
@@ -20,7 +20,7 @@ const SESSION_LABELS: Record<string, string> = {
 // marca pagadas a la vez, cada una con su propia boleta.
 export const POST: APIRoute = async ({ request }) => {
   try {
-    const { patientId, origen } = await request.json();
+    const { patientId, origen, medio } = await request.json();
     if (!patientId) return Response.json({ error: 'Falta patientId.' }, { status: 400 });
 
     const { data: patient } = await supabase
@@ -69,6 +69,8 @@ export const POST: APIRoute = async ({ request }) => {
       urlConfirmation: `${siteUrl}/api/flow/confirm`,
       urlReturn:       `${siteUrl}/api/flow/return`,
       baseUrl,
+      // Botones «Apple Pay» / «Google Pay» de /pagar: directo a esa página de Flow.
+      paymentMethod:   medio === 'billetera' ? FLOW_MEDIO_BILLETERAS : undefined,
     });
 
     const paymentUrl = `${order.url}?token=${order.token}`;

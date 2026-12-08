@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { supabase } from '../../lib/supabase';
 import { horaPorToken } from '../../lib/horaLink';
 import { tokenValido, correoValido } from '../../lib/horaLinkUtil';
-import { createPaymentOrder, FLOW_URLS } from '../../lib/flow';
+import { createPaymentOrder, FLOW_URLS, FLOW_MEDIO_BILLETERAS } from '../../lib/flow';
 import { tagBookingsWithPaymentToken, esCobrable } from '../../lib/debt';
 import { comprobanteEnRevision } from '../../lib/comprobantes';
 import { crearLinkSumUp, revisarLinkSumUpDeSesion, sumupConfigurado } from '../../lib/sumup';
@@ -100,6 +100,8 @@ export const POST: APIRoute = async ({ request }) => {
         amount: h.amount, email: correo,
         orderId: `hora-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
         urlConfirmation: `${site}/api/flow/confirm`, urlReturn: `${site}/api/flow/return`, baseUrl,
+        // Botones «Apple Pay» / «Google Pay»: directo a esa página de Flow.
+        paymentMethod: body.medio === 'billetera' ? FLOW_MEDIO_BILLETERAS : undefined,
       });
       const { error: tagErr } = await supabase.from('bookings').update({ mp_preference_id: order.token }).eq('id', h.id);
       if (tagErr) {

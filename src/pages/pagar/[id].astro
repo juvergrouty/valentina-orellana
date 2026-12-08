@@ -1,6 +1,7 @@
 ---
 export const prerender = false;
 import Layout from '../../layouts/BaseLayout.astro';
+import Billeteras from '../../components/pago/Billeteras.astro';
 import { supabase } from '../../lib/supabase';
 import { getTotalOwedByEmail, manualChargeLabel } from '../../lib/debt';
 import { comprobanteEnRevision } from '../../lib/comprobantes';
@@ -136,8 +137,10 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
         </div>
 
         <h2 class="font-medium mb-3">¿Cómo quieres pagar?</h2>
+        <!-- Apple Pay y Google Pay primero, una línea y después el resto (8 dic 2026, Vale). -->
+        <Billeteras class="mb-5" />
         <button type="button" id="btn-pagar" class="btn-dark w-full justify-center text-center">Pagar con tarjeta</button>
-        <p class="text-xs text-stone text-center mt-2">Débito, crédito, Apple Pay o Google Pay, en la página segura de Flow.</p>
+        <p class="text-xs text-stone text-center mt-2">Débito o crédito, en la página segura de Flow.</p>
         <p id="pagar-error" class="hidden text-sm text-red-600 text-center mt-3"></p>
 
         <!-- Transferencia: botón claro y pasos numerados (22 nov 2026, pedido de Vale). -->
@@ -256,17 +259,22 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
   if (!btn) return;
   const { patientId } = JSON.parse(pendingJson);
   const errEl = document.getElementById('pagar-error');
+  const billeteras = Array.from(document.querySelectorAll('[data-billetera]'));
+  const todos = [btn, ...billeteras];
 
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    btn.textContent = 'Preparando pago…';
+  // medio 'billetera': Apple Pay / Google Pay (página de Flow con esos botones arriba).
+  const pagar = async (medio) => {
+    todos.forEach((b) => { b.disabled = true; });
+    if (!medio) btn.textContent = 'Preparando pago…';
     errEl.classList.add('hidden');
+    const volver = () => { todos.forEach((b) => { b.disabled = false; }); btn.textContent = 'Pagar con tarjeta'; };
     try {
       const res = await fetch('/api/pagar-deuda', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           patientId,
+          medio,
           // De qué anuncio llegó (si llegó por uno): ver /api/pagar-deuda.
           origen: (() => { try { return JSON.parse(localStorage.getItem('vo_origen') || 'null'); } catch { return null; } })(),
         }),
@@ -275,17 +283,19 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
       if (!res.ok || !data.ok) {
         errEl.textContent = data.error ?? 'No se pudo iniciar el pago. Intenta de nuevo.';
         errEl.classList.remove('hidden');
-        btn.disabled = false;
-        btn.textContent = 'Pagar con tarjeta';
+        volver();
         return;
       }
       window.location.href = data.paymentUrl;
     } catch {
       errEl.textContent = 'Error de conexión. Intenta de nuevo.';
       errEl.classList.remove('hidden');
-      btn.disabled = false;
-      btn.textContent = 'Pagar con tarjeta';
+      volver();
     }
-  });
+  };
+  btn.addEventListener('click', () => pagar());
+  billeteras.forEach((b) => b.addEventListener('click', () => pagar('billetera')));
+  // Al volver desde Flow con «Atrás», los botones no deben quedar apagados.
+  window.addEventListener('pageshow', () => { todos.forEach((b) => { b.disabled = false; }); btn.textContent = 'Pagar con tarjeta'; });
 })();
 </script>

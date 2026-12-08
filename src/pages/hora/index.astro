@@ -4,6 +4,7 @@
 // la URL queda limpia para GTM. Nunca muestra la agenda. Privada: noindex, sin sitemap (como /pagar).
 export const prerender = false;
 import Layout from '../../layouts/BaseLayout.astro';
+import Billeteras from '../../components/pago/Billeteras.astro';
 import { supabase } from '../../lib/supabase';
 import { horaPorToken, COOKIE_HORA } from '../../lib/horaLink';
 import { tokenValido, fechaLarga, venceTexto, primerNombre, enlaceCalendario } from '../../lib/horaLinkUtil';
@@ -213,6 +214,8 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
                 : `Te guardo esta hora hasta el ${venceTexto(h.link_vence_at)}. Al pagarla, queda confirmada.`}</p>
             )}
             <h2 class="font-medium mb-3">¿Cómo quieres pagar?</h2>
+            <!-- Apple Pay y Google Pay primero, una línea y después el resto (8 dic 2026, Vale). -->
+            <Billeteras class="mb-4" />
             <div class="flex flex-col gap-3">
               <button type="button" id="btn-flow" class="pago-opcion">
                 <span class="font-medium" data-texto>Pagar {formatCLP(h.amount)} con tarjeta</span>
@@ -351,11 +354,15 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
   // ── Flow ──
   const btnFlow = document.getElementById('btn-flow');
   const correoBox = document.getElementById('correo-box');
+  const billeteras = Array.from(document.querySelectorAll('[data-billetera]'));
+  let medioElegido; // 'billetera' = Apple Pay / Google Pay (página de Flow con esos botones arriba)
   const irAFlow = async (correo) => {
     errEl?.classList.add('hidden'); correoErr?.classList.add('hidden');
     preparando(btnFlow, true);
+    billeteras.forEach((b) => { b.disabled = true; });
     try {
-      const { res, data } = await api('flow', { correo, origen: origen() });
+      const { res, data } = await api('flow', { correo, origen: origen(), medio: medioElegido });
+      billeteras.forEach((b) => { b.disabled = false; });
       if (data.pagada) { location.reload(); return; }
       if (data.necesitaCorreo) {
         correoBox.hidden = false; preparando(btnFlow, false);
@@ -366,10 +373,19 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
       }
       if (!res.ok || !data.paymentUrl) { mostrarError(data.error || 'No se pudo preparar el pago. Intenta de nuevo.', 'flow'); preparando(btnFlow, false); return; }
       window.location.href = data.paymentUrl;
-    } catch (e) { mostrarError('Error de conexión. Intenta de nuevo.', 'flow'); preparando(btnFlow, false); }
+    } catch (e) { mostrarError('Error de conexión. Intenta de nuevo.', 'flow'); preparando(btnFlow, false); billeteras.forEach((b) => { b.disabled = false; }); }
   };
+  billeteras.forEach((b) => b.addEventListener('click', () => {
+    evento('hora_link_pago_inicio', { metodo: 'billetera' });
+    medioElegido = 'billetera';
+    const v = !correoBox.hidden ? document.getElementById('correo-flow').value.trim() : '';
+    if (!correoBox.hidden && !v) { correoErr.textContent = 'Escribe tu correo para seguir.'; correoErr.classList.remove('hidden'); document.getElementById('correo-flow').focus(); return; }
+    irAFlow(v);
+  }));
+  window.addEventListener('pageshow', () => { billeteras.forEach((b) => { b.disabled = false; }); });
   btnFlow?.addEventListener('click', () => {
     evento('hora_link_pago_inicio', { metodo: 'flow' });
+    medioElegido = undefined;
     // Sin correo, el campo ya está a la vista: se usa lo que haya escrito.
     const v = !correoBox.hidden ? document.getElementById('correo-flow').value.trim() : '';
     if (!correoBox.hidden && !v) { correoErr.textContent = 'Escribe tu correo para seguir.'; correoErr.classList.remove('hidden'); document.getElementById('correo-flow').focus(); return; }
