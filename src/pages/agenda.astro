@@ -1692,6 +1692,7 @@ const resumenPareja     = resumenGrupo('pareja');
   const textoBoton = (btn, on) => {
     const t = btn.querySelector('[data-texto]');
     if (!t) return;
+    btn.classList.toggle('cargando', on);
     if (on) { t.dataset.original = t.textContent; t.textContent = 'Abriendo el pago…'; }
     else if (t.dataset.original) t.textContent = t.dataset.original;
   };

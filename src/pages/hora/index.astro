@@ -338,6 +338,7 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
   const preparando = (btn, on) => {
     const t = btn?.querySelector('[data-texto]');
     if (!t) return;
+    btn.classList.toggle('cargando', on);
     if (on) { t.dataset.original = t.textContent; t.textContent = 'Preparando el pago…'; }
     else if (t.dataset.original) t.textContent = t.dataset.original;
     btn.disabled = on;
