@@ -53,11 +53,11 @@ const ingresosMes = pagosMes.reduce((s, b) => s + (b.amount ?? 0), 0);
 const medio = (b: any) => {
   const n = String(b.payment_note ?? '').toLowerCase();
   if (n.includes('sumup')) return 'Tarjeta (SumUp)'; // también "Tarjeta (SumUp) + <resto>" (asociado sin boleta)
-  if (n.includes('flow')) return 'Flow (Webpay)';
+  if (n.includes('flow')) return 'Flow (tarjeta o billetera)';
   if (n.includes('transfer')) return 'Transferencia';
   if (n.includes('efectivo')) return 'Efectivo';
   if (b.payment_note) return String(b.payment_note);
-  return ({ manual: 'Pago en consulta', transferencia: 'Transferencia', flow: 'Flow (Webpay)' } as Record<string, string>)[b.payment_method] ?? 'Otro';
+  return ({ manual: 'Pago en consulta', transferencia: 'Transferencia', flow: 'Flow (tarjeta o billetera)' } as Record<string, string>)[b.payment_method] ?? 'Otro';
 };
 const byMethod: Record<string, { count: number; total: number }> = {};
 const sumar = (k: string, monto: number) => {
