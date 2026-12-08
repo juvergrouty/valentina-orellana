@@ -10,9 +10,9 @@ interface Props { class?: string; transferenciaManual?: { id: string; controls: 
 const { class: clase = '', transferenciaManual } = Astro.props;
 const medios = ['tarjeta', 'transferencia', 'mach'] as const;
 const OPCIONES = {
-  tarjeta:       { titulo: 'Tarjeta de débito o crédito', detalle: 'Con Webpay, también en cuotas' },
-  transferencia: { titulo: 'Transferencia bancaria',      detalle: 'Desde tu banco, se confirma al instante' },
-  mach:          { titulo: 'MACH',                        detalle: 'Con la app MACH o BCI' },
+  tarjeta:       { titulo: 'Tarjeta',       detalle: 'Débito o crédito, con Webpay' },
+  transferencia: { titulo: 'Transferencia', detalle: 'Desde tu banco, al instante' },
+  mach:          { titulo: 'MACH',          detalle: 'Con la app MACH o BCI' },
 } as const;
 ---
 <div class={`medios-pago w-full ${clase}`}>
@@ -39,8 +39,8 @@ const OPCIONES = {
         <button type="button" id={transferenciaManual.id} aria-expanded="false" aria-controls={transferenciaManual.controls} class="medio-btn">
           <span class="medio-icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 12 4l9 5.5M5 10v7.5M9.5 10v7.5M14.5 10v7.5M19 10v7.5M3.5 20h17"/></svg></span>
           <span class="flex flex-col items-start text-left min-w-0">
-            <span class="medio-titulo">Transferencia bancaria</span>
-            <span class="medio-detalle">Transfieres y subes aquí el comprobante</span>
+            <span class="medio-titulo">Transferencia</span>
+            <span class="medio-detalle">Transfieres y subes el comprobante</span>
           </span>
           <svg class="medio-flecha" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
