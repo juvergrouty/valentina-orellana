@@ -31,6 +31,7 @@ import { conectarHoraLink } from './conectarHoraLink';
 import type { EventoAsistente } from './webhook';
 import { tipoDesde, elegirTresHoras, listaHoras, leerEleccion, preguntaDe, textoRespuesta, textoLinkElegida, textoOtrasHoras, TEXTO_HORA_TOMADA, TEXTO_SIN_HORAS } from './horasLista';
 import { bloqueHoras } from '../linkHora';
+import { anotarPorTelefono } from '../decisionesDb';
 import { randomUUID } from 'node:crypto';
 
 conectarHoraLink();
@@ -468,6 +469,7 @@ async function pasarAVale(aj: Ajustes, conv: Conversacion, ids: number[], texto:
   if (actual?.estado === 'vale') { await marcarRespondidos(ids); return; }
   if (texto) await enviar(conv, texto, { cuentaSeguimiento: false });
   await cambiarEstado(conv, 'pausada', motivo);
+  await anotarPorTelefono(conv.telefono, [{ tipo: 'pasa_a_vale', detalle: motivo }], 'asistente');
   await marcarRespondidos(ids);
   await avisarVale(aj, conv, false, 'Un chat necesita que lo sigas tú', detalle);
 }
@@ -517,9 +519,10 @@ async function enviarListaHoras(conv: Conversacion, opciones: OpcionHora[], intr
   conv.opciones = opciones;
   await supabase.from('asistente_conversaciones').update({ opciones }).eq('id', conv.id);
   const resumen = `[Lista de horas] ${opciones.map((o) => o.texto).join(' | ')}`;
-  const e = await enviar(conv, resumen, { interactivo: listaHoras(opciones, intro ? { intro } : {}) });
-  if (e !== 'fallo') return e;
-  return enviar(conv, bloqueHoras(opciones.map((o) => ({ tipo: o.tipo, modalidad: o.modalidad, fecha: o.fecha, hora: o.hora }))));
+  let e = await enviar(conv, resumen, { interactivo: listaHoras(opciones, intro ? { intro } : {}) });
+  if (e === 'fallo') e = await enviar(conv, bloqueHoras(opciones.map((o) => ({ tipo: o.tipo, modalidad: o.modalidad, fecha: o.fecha, hora: o.hora }))));
+  if (e === 'ok') await anotarPorTelefono(conv.telefono, [{ tipo: 'horas_ofrecidas', detalle: `Le ofreció ${opciones.length} horas: ${opciones.map((o) => o.texto).join('; ')}` }], 'asistente');
+  return e;
 }
 
 async function turnoHoras(aj: Ajustes, conv: Conversacion, pendientes: Mensaje[], ids: number[], nueva: boolean): Promise<void> {
@@ -577,6 +580,7 @@ async function turnoHoras(aj: Ajustes, conv: Conversacion, pendientes: Mensaje[]
   const url = texto.split('\n\n')[1];
   await supabase.from('asistente_conversaciones').update({ link_url: url }).eq('id', conv.id);
   await logInfo('asistente/horas', `Eligió ${op.texto} en la lista y se le mandó el link de esa hora`, { conversacion: conv.id });
+  await anotarPorTelefono(conv.telefono, [{ tipo: 'eligio_hora', detalle: `Eligió ${op.texto} y le llegó el link para pagar` }], 'asistente');
   // Desde aquí la conversación es de Vale: si escribe, le responde ella.
   await cambiarEstado(conv, 'vale', `Eligió ${op.texto}: le llegó el link para pagar`);
 }

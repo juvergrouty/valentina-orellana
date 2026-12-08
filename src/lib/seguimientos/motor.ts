@@ -27,6 +27,7 @@ import {
 } from './reglas';
 import { textoWhatsapp, plantillaDe, variablesPlantilla, IDIOMA_PLANTILLAS, NOMBRE_PASO, type Paso, type DatosTexto } from './textos';
 import type { EventoWhatsapp } from './webhookWhatsapp';
+import { anotarDecisiones } from '../decisionesDb';
 
 const SITIO = 'https://www.valentinaorellana.cl';
 const DIAS_ATRAS = 200;     // sesiones pasadas que se miran (intervalo habitual y última sesión)
@@ -466,11 +467,13 @@ export async function registrarEventosWhatsapp(eventos: EventoWhatsapp[]): Promi
       if (!existente) continue;
       await supabase.from('seguimiento_personas').update({ ultima_respuesta_vale_at: masTarde(existente.ultima_respuesta_vale_at, ev.at), actualizado_at: ahoraIso }).eq('id', existente.id);
       guardados++;
+      if (ev.decisiones?.length) await anotarDecisiones(existente.id, ev.decisiones, 'vale');
       continue;
     }
     if (existente) {
       await supabase.from('seguimiento_personas').update({ ultimo_entrante_at: masTarde(existente.ultimo_entrante_at, ev.at), nombre: existente.nombre ?? ev.nombre, actualizado_at: ahoraIso }).eq('id', existente.id);
       guardados++;
+      if (ev.decisiones?.length) await anotarDecisiones(existente.id, ev.decisiones, 'persona');
       continue;
     }
     // Nunca familia ni amigos: sin anuncio pagado no entra (orgánico, directo, etc. tampoco).
