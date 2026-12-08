@@ -1473,3 +1473,50 @@ export async function sendResumenSeguimientos(adminEmail: string, d: { fecha: st
   if (res.error) return { sent: false, reason: res.error.message };
   return { sent: true };
 }
+
+// Aviso inmediato del asistente de WhatsApp a Vale (22 nov 2026): riesgo, chat que pasa a ella,
+// error. Sin el texto de los mensajes (privacidad): solo quién, por qué y un botón al chat.
+export async function sendAvisoAsistente(adminEmail: string, d: { urgente: boolean; titulo: string; nombre: string; telefono: string; detalle: string; urlPanel: string }, opts: { idempotencyKey?: string } = {}): Promise<{ sent: boolean; reason?: string }> {
+  const client = getResend();
+  if (!client) return { sent: false, reason: 'RESEND_API_KEY no configurado' };
+  const subject = `${d.urgente ? 'URGENTE · ' : ''}Asistente de WhatsApp: ${d.titulo}`;
+  const wa = `https://wa.me/${encodeURIComponent(d.telefono)}`;
+  const html = `
+    <div style="font-family:'Inter',Arial,sans-serif;max-width:560px;margin:0 auto;padding:1.5rem;color:#1A1A18;background:#FAF7F4;font-size:0.9rem;line-height:1.6;">
+      <h2 style="font-size:1rem;font-weight:600;margin:0 0 1rem;${d.urgente ? 'color:#9B2C2C;' : ''}">${escapeHtml(d.titulo)}</h2>
+      <p style="margin:0 0 0.4rem;"><strong>${escapeHtml(d.nombre || 'Sin nombre')}</strong> · +${escapeHtml(d.telefono)}</p>
+      <p style="margin:0 0 1.25rem;">${escapeHtml(d.detalle)}</p>
+      <p style="margin:0 0 1.25rem;">El asistente ya no responde en ese chat: lo sigues tú desde WhatsApp Business.</p>
+      <a href="${wa}" style="display:inline-block;background:#576352;color:#fff;padding:0.6rem 1.2rem;text-decoration:none;border-radius:4px;font-weight:600;margin-right:0.5rem;">Abrir el chat</a>
+      <a href="${d.urlPanel}" style="display:inline-block;color:#576352;padding:0.6rem 0;font-weight:600;">Ver en el panel</a>
+    </div>`;
+  const res = await client.emails.send({ from: FROM, to: adminEmail, subject, html }, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined);
+  await logEmail('email/asistente-aviso', adminEmail, subject, !res.error, res.error?.message);
+  if (res.error) return { sent: false, reason: res.error.message };
+  return { sent: true };
+}
+
+// ─── Respaldo semanal cifrado (7 dic 2026) ───────────────────────────────────
+// Adjunto ya cifrado con age (src/lib/respaldoEjecutar.ts). El correo no lleva datos de pacientes:
+// solo fecha, totales y cómo abrirlo. El destino lo fija respaldo.ts (CORREO_RESPALDO), no el panel.
+export async function enviarRespaldoCifrado(opts: {
+  to: string;
+  subject: string;
+  texto: string;
+  filename: string;
+  contenidoBase64: string;
+}): Promise<{ sent: boolean; reason?: string }> {
+  const client = getResend();
+  if (!client) return { sent: false, reason: 'RESEND_API_KEY no configurado' };
+  const parrafos = opts.texto.split('\n\n').map((p) => `<p style="font-size:0.9rem;line-height:1.6;color:#4A4840;margin:0 0 0.9rem;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+  const res = await client.emails.send({
+    from: FROM,
+    to: opts.to,
+    subject: opts.subject,
+    html: `<div style="font-family:'Inter',Arial,sans-serif;max-width:560px;margin:0 auto;padding:2rem;color:#1A1A18;background:#FAF7F4;">${LOGO_HEADER}<h1 style="font-family:Georgia,serif;font-size:1.3rem;font-weight:400;margin:0 0 0.9rem;">Respaldo cifrado de tu consulta</h1>${parrafos}</div>`,
+    text: opts.texto,
+    attachments: [{ filename: opts.filename, content: opts.contenidoBase64 }],
+  });
+  await logEmail('email/respaldo', opts.to, opts.subject, !res.error, res.error?.message);
+  return res.error ? { sent: false, reason: res.error.message } : { sent: true };
+}

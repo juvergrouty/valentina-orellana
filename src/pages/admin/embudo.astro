@@ -5,6 +5,7 @@ import EmbudoVista from '../../components/admin/EmbudoVista.astro';
 import { supabase } from '../../lib/supabase';
 import { todayCL } from '../../lib/dateUtils';
 import { seguimientosActivos } from '../../lib/seguimientos/motor';
+import { historialContacto, type DecisionGuardada } from '../../lib/decisiones';
 import { pacientesNuevos, consultasConEstado, porSemana, lunesDe, sumarDias, type ReservaEmbudo, type ConsultaEmbudo } from '../../lib/embudo';
 
 // Embudo (29 nov 2026, aprobado por Vale): cuántas consultas llegan, cuántas pagan su primera sesión
@@ -44,6 +45,20 @@ const nuevos = pacientesNuevos(reservas, desde, hoy, hoy, consultas);
 const semanas = porSemana(lunes, SEMANAS, consultas, nuevos);
 const vistaConsultas = consultasConEstado(consultas, reservas);
 
+// Historial de decisiones de cada consulta (7 dic 2026, migración 0031) + seguimientos automáticos enviados.
+const ids = consultas.map((c) => c.id);
+const [decRes, envRes] = ids.length ? await Promise.all([
+  supabase.from('contacto_decisiones').select('persona_id, tipo, detalle, autor, creado_at').in('persona_id', ids).order('creado_at', { ascending: false }).limit(2000),
+  supabase.from('seguimiento_envios').select('clave, paso, estado, enviado_at').in('clave', ids.map((i) => `consulta:${i}`)).eq('estado', 'enviado').limit(2000),
+]) : [{ data: [], error: null }, { data: [], error: null }];
+const falta0031 = !falta0027 && !!decRes.error;
+const historiales: Record<string, DecisionGuardada[]> = {};
+for (const id of ids) {
+  const dec = ((decRes.data ?? []) as (DecisionGuardada & { persona_id: string })[]).filter((d) => d.persona_id === id);
+  const env = ((envRes.data ?? []) as { clave: string; paso: string; estado: string; enviado_at: string | null }[]).filter((e) => e.clave === `consulta:${id}`);
+  historiales[id] = historialContacto(dec, env);
+}
+
 // Resumen: las 4 semanas completas anteriores + la actual.
 const ult4 = semanas.slice(0, 4);
 const suma = (k: 'consultas' | 'primeras' | 'siguieron' | 'pendientesSiguio' | 'forma') => ult4.reduce((s, f) => s + f[k], 0);
@@ -56,5 +71,5 @@ const error = Astro.url.searchParams.get('error');
 
 <AdminLayout title="Embudo" current="/admin/embudo">
   <EmbudoVista {hoy} {lunes} semanasN={SEMANAS} {semanas} {nuevos} {vistaConsultas} {r} {conDecision}
-    {activos} {falta0027} {falta0030} {errorReservas} {ok} {error} />
+    {activos} {falta0027} {falta0030} {falta0031} {historiales} {errorReservas} {ok} {error} />
 </AdminLayout>

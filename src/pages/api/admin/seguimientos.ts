@@ -6,6 +6,8 @@ import { createMessageTemplate, suscribirAppAWhatsapp, estadoPlantillas } from '
 import { PLANTILLAS, IDIOMA_PLANTILLAS } from '../../../lib/seguimientos/textos';
 import { normalizarCorreo, normalizarTelefono, mediodiaChile } from '../../../lib/seguimientos/reglas';
 import { CANALES_CONSULTA } from '../../../lib/embudo';
+import { OPCIONES_RAPIDAS, limpiarDetalle } from '../../../lib/decisiones';
+import { anotarDecisiones } from '../../../lib/decisionesDb';
 
 export const prerender = false;
 
@@ -71,7 +73,22 @@ export const POST: APIRoute = async ({ request, redirect }) => {
         : accion === 'reactivar' ? { no_escribir: false, estado: 'activa' } : { estado: 'respondio' };
       const { error } = await supabase.from('seguimiento_personas').update({ ...cambios, actualizado_at: ahora }).eq('id', id);
       if (error) return volver('No se pudo guardar el cambio.', false);
+      await anotarDecisiones(id, [accion === 'no_escribir' ? { tipo: 'no_escribir', detalle: 'Marcada como no escribir' }
+        : accion === 'reactivar' ? { tipo: 'reactivada', detalle: 'Vuelve a tener seguimiento' } : { tipo: 'respondio', detalle: 'Marcada como que te respondió' }], 'vale');
       return volver(accion === 'no_escribir' ? 'Listo: no se le escribirá.' : accion === 'reactivar' ? 'Listo: vuelve a tener seguimiento.' : 'Listo: quedó como que te respondió.');
+    }
+
+    // Historial del Embudo (7 dic 2026): anotar una decisión del chat. Solo frases cortas, sin nada clínico.
+    case 'decision': {
+      if (!UUID.test(id)) return volver('Consulta no válida.', false);
+      const op = OPCIONES_RAPIDAS.find((o) => o.clave === String(form.get('opcion') ?? ''));
+      if (!op) return volver('Elige qué se decidió.', false);
+      const extra = limpiarDetalle(String(form.get('detalle') ?? ''));
+      if (op.clave === 'otra' && !extra) return volver('Escribe la decisión en una frase corta.', false);
+      const detalle = op.clave === 'otra' ? extra : extra ? `${op.texto}: ${extra}` : op.texto;
+      const r = await anotarDecisiones(id, [{ tipo: op.tipo, detalle }], 'vale');
+      if (r.falta0031) return volver('Falta la actualización 0031 de la base de datos para guardar decisiones.', false);
+      return volver('Listo: decisión anotada.');
     }
 
     case 'paciente_no_escribir':

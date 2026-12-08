@@ -139,3 +139,23 @@ Anthropic, AssemblyAI, R2, B2, Fly, `BOT_TOKEN_SECRET`, `TRANSCRIPTOR_KEK_*`, `A
 terminar borra `.vercel/output`. Las llaves se leen solo en tiempo de ejecución
 (`src/lib/secretos.ts` y `src/lib/transcriptor/entorno.ts`); nunca `import.meta.env.<LLAVE>` ni
 `import.meta.env` como objeto.
+
+## 5. Horario reducido (7 dic 2026, aprobado por Vale) y limpieza semanal
+
+Para bajar el uso de CPU en Vercel (plan gratis, 72 % del tope mensual), el job ya no corre las 24 horas
+cada minuto:
+
+- `transcriptor-cada-1-min` (jobid 2): `* 0-3,10-23 * * *` (UTC) = cada minuto de 7:00 a 24:00 hora de
+  Chile, con o sin horario de verano. Cubre el envío del robot 4 minutos antes de cada sesión (8:00 a 22:00).
+- `transcriptor-madrugada-cada-10-min` (jobid 5): `*/10 4-9 * * *` (UTC), mismo comando. De madrugada no hay
+  sesiones; solo termina transcripciones y resúmenes pendientes.
+- `limpieza-registros-tecnicos` (jobid 4): domingos 07:00 UTC borra `cron.job_run_details` de más de 7 días.
+  El 7 dic se borraron 82.895 filas viejas y se hizo `vacuum full` de esa tabla y de `net._http_response`:
+  la base bajó de 228 MB a 27 MB. No toca datos de pacientes.
+
+Si algún día hay sesiones fuera de 7:00 a 24:00, volver al horario completo:
+
+```sql
+select cron.alter_job((select jobid from cron.job where jobname = 'transcriptor-cada-1-min'), schedule := '* * * * *');
+select cron.unschedule('transcriptor-madrugada-cada-10-min');
+```

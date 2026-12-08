@@ -1,13 +1,14 @@
 ---
 // Vista del Embudo (29 nov 2026). Los datos los arma src/pages/admin/embudo.astro; aquí solo se muestran.
+import { OPCIONES_RAPIDAS, NOMBRE_AUTOR, MAX_DETALLE, type DecisionGuardada } from '../../lib/decisiones';
 import { sumarDias, diaChile, pct, CANALES_CONSULTA, DIAS_SIGUIO, SESIONES_FORMA, type PacienteNuevo, type FilaSemana, type ConsultaVista } from '../../lib/embudo';
 
 interface Props {
   hoy: string; lunes: string; semanasN: number; semanas: FilaSemana[]; nuevos: PacienteNuevo[]; vistaConsultas: ConsultaVista[];
   r: { consultas: number; primeras: number; siguieron: number; pendientes: number; forma: number }; conDecision: number;
-  activos: boolean; falta0027: boolean; falta0030: boolean; errorReservas: boolean; ok: string | null; error: string | null;
+  activos: boolean; falta0027: boolean; falta0030: boolean; falta0031: boolean; historiales: Record<string, DecisionGuardada[]>; errorReservas: boolean; ok: string | null; error: string | null;
 }
-const { hoy, lunes, semanasN: SEMANAS, semanas, nuevos, vistaConsultas, r, conDecision, activos, falta0027, falta0030, errorReservas, ok, error } = Astro.props;
+const { hoy, lunes, semanasN: SEMANAS, semanas, nuevos, vistaConsultas, r, conDecision, activos, falta0027, falta0030, falta0031, historiales, errorReservas, ok, error } = Astro.props;
 
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
@@ -17,6 +18,7 @@ const semanaTxt = (l: string) => { if (l === lunes) return 'Esta semana'; const 
 // Consultas de las últimas 4 semanas que ya agendaron (misma cohorte: no mezcla semanas).
 const desde4 = sumarDias(lunes, -21);
 const agendaron4 = vistaConsultas.filter((c) => diaChile(c.creado_at) >= desde4 && c.agendo).length;
+const fechaHora = (iso: string) => { const d = new Date(iso); const f = d.toLocaleDateString('en-CA', { timeZone: 'America/Santiago' }); const h = d.toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: 'numeric', minute: '2-digit', hour12: false }); return `${corta(f)}, ${h}`; };
 const porcentaje = (v: number | null) => v === null ? '—' : `${v}%`;
 
 function estadoPaciente(p: PacienteNuevo): { txt: string; clase: string } {
@@ -38,6 +40,7 @@ const COLOR_GRUPO: Record<string, string> = { 'Anuncio de Meta': 'meta', 'Anunci
     {error && <p class="emb-error" role="alert">{error}</p>}
     {errorReservas && <p class="emb-error">No se pudieron leer todas las reservas. Los números pueden estar incompletos.</p>}
     {falta0027 && <p class="emb-error">Falta la actualización de la base de datos 0027: no se pueden guardar consultas.</p>}
+    {falta0031 && <p class="emb-aviso">Falta la actualización 0031 de la base de datos: todavía no se guarda el historial de decisiones de cada chat (archivo supabase/migrations/0031_contacto_decisiones.sql).</p>}
     {falta0030 && <p class="emb-aviso">Falta la actualización 0030 de la base de datos: las consultas se guardan, pero sin el canal. Se aplica una vez en Supabase (archivo supabase/migrations/0030_consulta_canal.sql).</p>}
 
     <!-- 1. Registrar una consulta -->
@@ -121,6 +124,37 @@ const COLOR_GRUPO: Record<string, string> = { 'Anuncio de Meta': 'meta', 'Anunci
             <div class="emb-item-top"><b>{c.nombre || 'Sin nombre'}</b>
               <span class={`emb-chip ${c.agendo ? 'ok' : c.no_escribir ? 'gris' : 'ambar'}`}>{c.agendo ? 'Agendó' : c.no_escribir ? 'No escribir' : `Sin agendar · ${diasDesde(diaChile(c.creado_at))} días`}</span></div>
             <p>{c.canalVisible} · registrada el {corta(diaChile(c.creado_at))}</p>
+            {(() => { const h = historiales[c.id] ?? []; return (
+              <>
+                {h[0] && <p class="emb-ultima"><span>Última decisión ({fechaHora(h[0].creado_at)}):</span> {h[0].detalle}</p>}
+                <details class="emb-hist">
+                  <summary>{h.length ? `Historial (${h.length})` : 'Anotar decisión'}</summary>
+                  {h.length > 0 && (
+                    <ol class="emb-hist-lista">
+                      {h.map((d) => <li><time>{fechaHora(d.creado_at)}</time> <b>{NOMBRE_AUTOR[d.autor]}</b> · {d.detalle}</li>)}
+                    </ol>
+                  )}
+                  {!falta0031 && (
+                    <form method="POST" action="/api/admin/seguimientos" class="emb-hist-form">
+                      <input type="hidden" name="accion" value="decision" />
+                      <input type="hidden" name="id" value={c.id} />
+                      <input type="hidden" name="redirect" value="/admin/embudo" />
+                      <label>¿Qué se decidió?
+                        <select name="opcion" required>
+                          <option value="" disabled selected>Elegir</option>
+                          {OPCIONES_RAPIDAS.map((o) => <option value={o.clave}>{o.texto}</option>)}
+                        </select>
+                      </label>
+                      <label>Detalle <span class="emb-opc">(opcional, por ejemplo «jueves 10, 19:00 online»)</span>
+                        <input name="detalle" maxlength={MAX_DETALLE} autocomplete="off" />
+                      </label>
+                      <button class="emb-btn emb-btn-chico">Anotar</button>
+                      <p class="emb-nota">Solo la decisión. Nada de lo que te contó.</p>
+                    </form>
+                  )}
+                </details>
+              </>
+            ); })()}
           </li>
         ))}
       </ul>
@@ -185,5 +219,15 @@ const COLOR_GRUPO: Record<string, string> = { 'Anuncio de Meta': 'meta', 'Anunci
   .emb-canal.meta { color: #1D4ED8; }
   .emb-canal.google { color: var(--ambar); }
   .emb-canal.organico { color: var(--verde-osc); }
+  .emb-ultima { font-size: 15px; color: var(--tinta) !important; }
+  .emb-ultima span { color: var(--gris); }
+  .emb-hist { margin-top: 6px; }
+  .emb-hist summary { min-height: 44px; display: inline-flex; align-items: center; color: var(--verde-osc); font-weight: 700; font-size: 15px; cursor: pointer; }
+  .emb-hist-lista { list-style: none; display: grid; gap: 6px; margin: 4px 0 10px; padding-left: 10px; border-left: 3px solid var(--verde-claro); font-size: 15px; }
+  .emb-hist-lista time { color: var(--gris); font-size: 14px; }
+  .emb-hist-form { display: grid; gap: 10px; background: var(--suave); border-radius: 14px; padding: 12px; }
+  .emb-hist-form label { display: grid; gap: 4px; font-weight: 600; font-size: 15px; }
+  .emb-hist-form input, .emb-hist-form select { min-height: 48px; border-radius: 12px; border: 1px solid var(--linea); padding: 0 12px; font: inherit; font-size: 17px; background: #fff; width: 100%; }
+  .emb-btn-chico { min-height: 48px; }
   .emb-link { display: inline-flex; min-height: 44px; align-items: center; color: var(--verde-osc); font-weight: 700; margin-top: 6px; }
 </style>

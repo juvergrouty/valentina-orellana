@@ -3,8 +3,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { secreto } from '../../../lib/secretos';
 import { claveVerificacionWebhook } from '../../../lib/seguimientos/claveWebhook';
 import { logError } from '../../../lib/logger';
-import { firmaWhatsappValida, leerEventosWhatsapp } from '../../../lib/seguimientos/webhookWhatsapp';
-import { registrarEventosWhatsapp } from '../../../lib/seguimientos/motor';
+import { firmaWhatsappValida } from '../../../lib/seguimientos/webhookWhatsapp';
+import { procesarAvisoWhatsapp } from '../../../lib/avisoWhatsapp';
 
 export const prerender = false;
 
@@ -42,11 +42,6 @@ export const POST: APIRoute = async ({ request }) => {
   }
   let payload: unknown;
   try { payload = JSON.parse(cuerpo); } catch { return new Response('JSON inválido', { status: 400 }); }
-  try {
-    await registrarEventosWhatsapp(leerEventosWhatsapp(payload));
-  } catch (e) {
-    await logError('whatsapp/webhook', 'No se pudo guardar un aviso de WhatsApp', { motivo: e instanceof Error ? e.message : String(e) });
-    return new Response('Error', { status: 500 }); // Meta reintenta
-  }
-  return new Response('ok');
+  // Seguimientos y asistente: src/lib/avisoWhatsapp.ts (lo mismo que reenvía Kapso a /api/webhooks/kapso).
+  return procesarAvisoWhatsapp(payload, 'meta');
 };
