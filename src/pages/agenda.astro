@@ -487,9 +487,10 @@ const resumenPareja     = resumenGrupo('pareja');
             <div class="w-full">
               <Billeteras />
               <a id="mp-checkout-btn" href="#" target="_blank" rel="noopener noreferrer"
-                class="btn-outline w-full text-center text-xs py-3.5 mt-5">
-                Tarjeta o transferencia
+                class="btn-dark w-full text-center text-xs py-3.5 mt-5">
+                Webpay o transferencia
               </a>
+              <p class="font-body text-xs text-stone text-center mt-2">Tarjeta de débito o crédito, bancos y MACH</p>
               <p id="billetera-error" class="hidden font-body text-xs text-red-600 text-center mt-3" role="alert"></p>
             </div>
             {manualPaymentEnabled && (
@@ -505,7 +506,7 @@ const resumenPareja     = resumenGrupo('pareja');
               </button>
             )}
             <p class="label text-stone leading-relaxed text-center">
-              Pago 100% seguro con Flow
+              Pago procesado de forma segura por Flow
             </p>
             <p class="font-body text-xs text-stone leading-relaxed text-center">
               Tu hora queda reservada por <strong>25 minutos</strong> mientras completas el pago. Si no se paga en ese plazo, se libera para otra persona.
@@ -1680,7 +1681,7 @@ const resumenPareja     = resumenGrupo('pareja');
   // Antes de mandar a Flow se confirma que la hora sigue apartada para esta
   // paciente. Si se liberó (pasó el plazo) o la tomó otra persona, no se le
   // cobra nada y se le ofrecen horarios y WhatsApp.
-  const TEXTO_OTROS_MEDIOS = 'Tarjeta o transferencia';
+  const TEXTO_OTROS_MEDIOS = 'Webpay o transferencia';
   const estadoReserva = async () => {
     try {
       const r = await fetch(`/api/bookings/estado?id=${encodeURIComponent(state.bookingId)}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
@@ -1722,7 +1723,7 @@ const resumenPareja     = resumenGrupo('pareja');
       throw new Error(d.error);
     } catch (err) {
       listo();
-      errEl.textContent = (err && err.message) || 'No se pudo abrir Apple Pay o Google Pay. Usa «Tarjeta o transferencia».';
+      errEl.textContent = (err && err.message) || 'No se pudo abrir Apple Pay o Google Pay. Usa «Webpay o transferencia».';
       errEl.classList.remove('hidden');
     }
   }));
