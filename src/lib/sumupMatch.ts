@@ -12,6 +12,11 @@
 //     las 15:00 ya pagó por Flow y Vale le cobra otra cosa, ese cobro no puede ir a la sesión de las
 //     16:00 de otra persona); solo se excluyen las canceladas y las reservas web vencidas;
 //   - esa sesión está sin pagar, no anulada, y su monto es exactamente el del cobro.
+// Segunda regla (9 dic 2026, «a cada sesión según corresponda cada paciente»): si en la ventana solo
+// hay sesiones de UNA paciente y ninguna está por pagar (típico: pagó hoy por Flow y en la consulta le
+// cobra la próxima), el cobro va a la sesión sin pagar de esa misma paciente (mismo correo o teléfono)
+// con el monto exacto: la única que haya, o la más próxima si todas son futuras. Si tiene una deuda
+// pasada y otra sesión posible, o si hay otra paciente en la ventana, queda por asociar.
 
 // payment_note de la sesión pagada (se ve en la agenda como "Pagado · Tarjeta (SumUp)" y en Finanzas).
 export const NOTA_PAGO_SUMUP = 'Tarjeta (SumUp)';
@@ -37,6 +42,8 @@ export type SesionCandidata = {
   status?: string | null;
   paid_at?: string | null;
   debt_voided?: boolean | null;
+  patient_email?: string | null;
+  patient_phone?: string | null;
 };
 
 /** Fecha (YYYY-MM-DD) y minuto del día de un instante, en hora de Chile. No depende del huso del servidor. */
@@ -95,3 +102,49 @@ export const codigoDePago = (mpPaymentId: string | null | undefined) =>
 
 /** Código de transacción de SumUp con forma válida (nunca se mete otra cosa en una consulta). */
 export const codigoValido = (c: unknown): c is string => typeof c === 'string' && /^[A-Z0-9]{6,20}$/.test(c);
+
+const DIAS_PACIENTE = 60;
+
+const digitos = (t: string | null | undefined) => String(t ?? '').replace(/\D/g, '').slice(-9);
+const correo = (t: string | null | undefined) => String(t ?? '').trim().toLowerCase();
+
+/** ¿Es la misma paciente? Por correo o por teléfono (últimos 9 dígitos); nunca por nombre. */
+export function mismaPaciente(a: SesionCandidata, b: SesionCandidata): boolean {
+  const ea = correo(a.patient_email), eb = correo(b.patient_email);
+  if (ea && eb && ea === eb) return true;
+  const ta = digitos(a.patient_phone), tb = digitos(b.patient_phone);
+  return ta.length === 9 && ta === tb;
+}
+
+/** Sesiones (no canceladas ni vencidas) en cuya ventana cae el cobro. */
+export const sesionesEnVentana = (cobro: CobroSumUp, sesionesDelDia: SesionCandidata[]) =>
+  sesionesDelDia.filter((s) => s.status !== 'cancelled' && s.status !== 'expired' && enVentana(cobro, s));
+
+/** La paciente atendida en la ventana del cobro (una de sus sesiones), o null si hay ninguna, más de
+ *  una paciente, o alguna de sus sesiones de la ventana sigue por pagar (entonces la duda es otra). */
+export function pacienteDeLaVentana(cobro: CobroSumUp, sesionesDelDia: SesionCandidata[]): SesionCandidata | null {
+  if (!esPresencial(cobro)) return null;
+  const enHora = sesionesEnVentana(cobro, sesionesDelDia);
+  if (!enHora.length) return null;
+  const p = enHora[0];
+  if (!correo(p.patient_email) && digitos(p.patient_phone).length !== 9) return null;
+  if (!enHora.every((s) => mismaPaciente(p, s))) return null;
+  if (enHora.some(sesionCobrable)) return null;
+  return p;
+}
+
+/** Segunda regla: la sesión por pagar de la paciente de la ventana que corresponde al cobro, o null.
+ *  `sesionesDelPaciente`: sus sesiones (cualquier estado); se filtran aquí. */
+export function sesionDelPacienteParaCobro(cobro: CobroSumUp, sesionesDelDia: SesionCandidata[], sesionesDelPaciente: SesionCandidata[]): SesionCandidata | null {
+  const p = pacienteDeLaVentana(cobro, sesionesDelDia);
+  if (!p) return null;
+  const hoy = enHoraChile(cobro.cuando).fecha;
+  const dia = (f: string) => Date.parse(`${f}T12:00:00Z`) / 86400_000;
+  const posibles = [...new Map(sesionesDelPaciente.map((s) => [s.id, s])).values()]
+    .filter((s) => mismaPaciente(p, s) && sesionCobrable(s) && Number(s.amount) === Number(cobro.monto))
+    .filter((s) => Math.abs(dia(s.session_date) - dia(hoy)) <= DIAS_PACIENTE)
+    .sort((a, b) => `${a.session_date} ${a.session_time}`.localeCompare(`${b.session_date} ${b.session_time}`));
+  if (posibles.length === 1) return posibles[0];
+  if (posibles.length > 1 && posibles.every((s) => s.session_date >= hoy)) return posibles[0];
+  return null;
+}
