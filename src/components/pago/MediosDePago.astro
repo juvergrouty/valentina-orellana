@@ -10,9 +10,9 @@ interface Props { class?: string; transferenciaManual?: { id: string; controls: 
 const { class: clase = '', transferenciaManual } = Astro.props;
 const medios = ['tarjeta', 'transferencia', 'mach'] as const;
 const OPCIONES = {
-  tarjeta:       { titulo: 'Tarjeta',       detalle: 'Débito o crédito, con Webpay' },
-  transferencia: { titulo: 'Transferencia', detalle: 'Desde tu banco, al instante' },
-  mach:          { titulo: 'MACH',          detalle: 'Con la app MACH o BCI' },
+  tarjeta:       { titulo: 'Débito o crédito', detalle: '' },
+  transferencia: { titulo: 'Transferencia',    detalle: 'Desde tu banco, al instante' },
+  mach:          { titulo: 'MACH',             detalle: 'Paga con la app MACH' },
 } as const;
 ---
 <div class={`medios-pago w-full ${clase}`}>
@@ -52,8 +52,17 @@ const OPCIONES = {
           {m === 'mach' && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>}
         </span>
         <span class="flex flex-col items-start text-left min-w-0">
-          <span class="medio-titulo" data-texto>{OPCIONES[m].titulo}</span>
-          <span class="medio-detalle">{OPCIONES[m].detalle}</span>
+          {m === 'mach'
+            ? <span class="medio-titulo"><span class="mach-texto" data-texto>MACH</span><svg class="mach-logo" viewBox="0 0 64 16" aria-hidden="true" fill="none" stroke="#6000E8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 14V2.6L8.5 10 15 2.6V14"/><path d="M20 14 26.5 2.4 33 14"/><path d="M47.5 4.2A6.2 6.2 0 1 0 47.5 11.8"/><path d="M52 2.4V14M62 2.4V14M52 8.2h10"/></svg></span>
+            : <span class="medio-titulo" data-texto>{OPCIONES[m].titulo}</span>}
+          {m === 'tarjeta'
+            ? <span class="marcas" aria-label="Visa, Mastercard, American Express y tarjetas de débito">
+                <svg viewBox="0 0 34 22" aria-hidden="true"><rect x=".5" y=".5" width="33" height="21" rx="3.5" fill="#fff" stroke="#E2DED6"/><text x="17" y="15.2" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.5" font-weight="900" font-style="italic" fill="#1A1F71" letter-spacing="-.2">VISA</text></svg>
+                <svg viewBox="0 0 34 22" aria-hidden="true"><rect x=".5" y=".5" width="33" height="21" rx="3.5" fill="#fff" stroke="#E2DED6"/><circle cx="13.6" cy="11" r="6.4" fill="#EB001B"/><circle cx="20.4" cy="11" r="6.4" fill="#F79E1B"/><path d="M17 5.6a6.4 6.4 0 0 1 0 10.8 6.4 6.4 0 0 1 0-10.8z" fill="#FF5F00"/></svg>
+                <svg viewBox="0 0 34 22" aria-hidden="true"><rect width="34" height="22" rx="4" fill="#016FD0"/><text x="17" y="14.6" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="8.6" font-weight="900" fill="#fff" letter-spacing=".3">AMEX</text></svg>
+                <svg viewBox="0 0 34 22" aria-hidden="true"><rect x=".5" y=".5" width="33" height="21" rx="3.5" fill="#F2EADF" stroke="#E2DED6"/><text x="17" y="13.9" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="7.2" font-weight="800" fill="#22291F" letter-spacing=".2">DÉBITO</text></svg>
+              </span>
+            : <span class="medio-detalle">{OPCIONES[m].detalle}</span>}
         </span>
         <svg class="medio-flecha" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
       </button>
@@ -86,6 +95,12 @@ const OPCIONES = {
   .medio-icono svg { width: 24px; height: 24px; }
   .medio-titulo { font-size: 15px; font-weight: 500; line-height: 1.25; }
   .medio-detalle { font-size: 12px; color: #6B6860; line-height: 1.3; margin-top: 2px; }
+  .marcas { display: flex; gap: 5px; margin-top: 5px; }
+  .marcas svg { width: 34px; height: 22px; display: block; }
+  .mach-texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .medio-btn.cargando .mach-texto { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .medio-btn.cargando .mach-logo { display: none; }
+  .mach-logo { display: block; width: 58px; height: 14.5px; margin: 2px 0 1px; }
   .medio-flecha { flex: none; width: 18px; height: 18px; margin-left: auto; color: #A8A39A; }
   .billetera-btn:disabled, .medio-btn:disabled { opacity: .5; cursor: wait; }
   .billetera-btn:focus-visible, .medio-btn:focus-visible { outline: 2px solid #576352; outline-offset: 3px; }
