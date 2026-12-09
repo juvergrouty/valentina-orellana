@@ -4,7 +4,7 @@ import { logInfo, logError } from '../../../lib/logger';
 import {
   sumupConfigurado, leerEstado, sesionesParaElegir, sincronizarSumUp, cobroPorCodigo, registrarPagoSumUp,
   ignorarCobro, quitarDePorAsociar, crearLinkSumUp, cobrosExitosos, porAsociarVigentes,
-  sesionesParaAsociar, asociarSinBoleta, asociacionesSinBoleta,
+  sesionesParaAsociar, asociarSinBoleta, asociacionesSinBoleta, sugerenciaPara,
 } from '../../../lib/sumup';
 import { codigoValido } from '../../../lib/sumupMatch';
 
@@ -30,9 +30,14 @@ export const GET: APIRoute = async () => {
     const porCodigo = new Map<string, any[]>();
     for (const u of usadas ?? []) porCodigo.set(u.mp_payment_id.slice(6), [...(porCodigo.get(u.mp_payment_id.slice(6)) ?? []), u]);
     const ignorados = new Set(estado.ignorados);
+    // Sesión sugerida de cada cobro por asociar (si falla la lectura, simplemente no se sugiere).
+    const sugeridas = await Promise.all(pendientes.map((c) => sugerenciaPara(c).catch(() => null)));
     return json({
       ok: true, configurado: true,
-      porAsociar: pendientes,
+      porAsociar: pendientes.map((c, i) => {
+        const s = sugeridas[i];
+        return { ...c, sugerida: s ? { id: s.id, patient_name: (s as any).patient_name ?? '', session_date: s.session_date, session_time: s.session_time, amount: s.amount } : null };
+      }),
       recientes: recientes.map((c) => ({ ...c, sesiones: porCodigo.get(c.codigo) ?? [], ignorado: ignorados.has(c.codigo), sinBoleta: sinBoleta.get(c.codigo) ?? null })),
       sesiones,
       sesionesPaciente,

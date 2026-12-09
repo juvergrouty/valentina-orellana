@@ -243,7 +243,7 @@ const servicesJson  = JSON.stringify(services  ?? []);
     </div>
 
     <!-- ── Panel derecho: historial ─────────────────────────────────────────── -->
-    <div>
+    <div class="cobros-derecha">
       <!-- Cobros con tarjeta en SumUp (18 nov 2026, src/lib/sumup.ts): cada cobro de la app de SumUp se
            asocia a su sesión (paciente y servicio) y sale la boleta y los correos como con Flow. -->
       {sumupConfigurado() && (<div class="card" id="sumup-card" style="margin-bottom:1.5rem;">
@@ -343,6 +343,7 @@ const servicesJson  = JSON.stringify(services  ?? []);
 <style>
   @media (max-width: 900px) {
     .cobros-grid { grid-template-columns: 1fr !important; }
+    .cobros-grid.con-pendientes > .cobros-derecha { order: -1; }
   }
   /* Celular (rediseño 23 nov 2026): una columna, campos grandes e historial en tarjetas. */
   @media (max-width: 768px) {
@@ -433,9 +434,16 @@ const servicesJson  = JSON.stringify(services  ?? []);
     estado.innerHTML = pend.length
       ? `<p style="color:var(--red);font-weight:600;margin:0 0 0.5rem;">${pend.length === 1 ? 'Hay 1 cobro sin sesión asociada' : `Hay ${pend.length} cobros sin sesión asociada`}</p>`
       : '<p style="margin:0 0 0.5rem;">Todos los cobros de SumUp están asociados a su sesión.</p>';
+    // En el celular, con cobros por asociar, esta tarjeta sube arriba del formulario (9 dic 2026).
+    document.querySelector('.cobros-grid')?.classList.toggle('con-pendientes', pend.length > 0);
     $('sumup-por-asociar').innerHTML = pend.map((c) => `
       <div class="sumup-pend" data-codigo="${esc(c.codigo)}" data-monto="${Number(c.monto)}" style="border:1px solid var(--dust);border-radius:var(--radius);padding:0.75rem;margin-bottom:0.6rem;">
         <p style="margin:0 0 0.5rem;font-size:0.86rem;"><strong>${clp(c.monto)}</strong> · ${cuando(c.cuando)}${c.tarjeta ? ` · ${esc(c.tarjeta)}` : ''}</p>
+        ${c.sugerida ? `<div class="sumup-sugerida" style="background:var(--cream, #f7f3ee);border:1px solid var(--dust);border-radius:var(--radius);padding:0.7rem;margin-bottom:0.6rem;">
+          <p style="font-size:0.84rem;margin:0 0 0.5rem;line-height:1.4;">Parece ser de la próxima sesión de <strong>${esc(c.sugerida.patient_name)}</strong>: ${fechaSesion(c.sugerida)} · ${clp(c.sugerida.amount)}. Su sesión de hoy ya estaba pagada.</p>
+          <button type="button" class="btn btn-dark sumup-confirmar-sugerida" data-id="${esc(c.sugerida.id)}" style="width:100%;min-height:44px;">Sí, es esa: enlazar y emitir boleta</button>
+          <p style="font-size:0.76rem;color:var(--stone);margin:0.4rem 0 0;">Si no es esa, elige abajo.</p>
+        </div>` : ''}
         <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
           <button type="button" class="btn btn-outline btn-sm sumup-abrir" data-panel="paciente">Asociar a un paciente</button>
           <button type="button" class="btn btn-outline btn-sm sumup-abrir" data-panel="boleta">Asociar y emitir boleta</button>
@@ -506,6 +514,11 @@ const servicesJson  = JSON.stringify(services  ?? []);
         const r = await post({ action: 'asociar_paciente', codigo: caja.dataset.codigo, id: elegida.value, resto: falta > 0 ? resto : '' });
         await cargar();
         $('sumup-estado').insertAdjacentHTML('afterbegin', `<p style="color:var(--green);font-weight:600;margin:0 0 0.5rem;">Listo: cobro asociado a ${esc(nombre)}, sin boleta.${r.quedoPagada ? ' La sesión quedó pagada.' : ''}</p>`);
+      } else if (btn.classList.contains('sumup-confirmar-sugerida')) {
+        btn.disabled = true; msg.textContent = 'Enlazando y emitiendo la boleta…';
+        await post({ action: 'asociar', codigo: caja.dataset.codigo, ids: [btn.dataset.id] });
+        await cargar();
+        $('sumup-estado').insertAdjacentHTML('afterbegin', '<p style="color:var(--green);font-weight:600;margin:0 0 0.5rem;">Listo: sesión pagada. La boleta y los correos van saliendo (si la sesión es futura, la boleta sale el día de la sesión).</p>');
       } else if (btn.classList.contains('sumup-asociar')) {
         const marcadas = [...caja.querySelectorAll('.sumup-chk:checked')];
         const suma = marcadas.reduce((t, x) => t + Number(x.dataset.monto), 0);
