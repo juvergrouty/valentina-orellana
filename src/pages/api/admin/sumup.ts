@@ -4,7 +4,7 @@ import { logInfo, logError } from '../../../lib/logger';
 import {
   sumupConfigurado, leerEstado, sesionesParaElegir, sincronizarSumUp, cobroPorCodigo, registrarPagoSumUp,
   ignorarCobro, quitarDePorAsociar, crearLinkSumUp, cobrosExitosos, porAsociarVigentes,
-  sesionesParaAsociar, asociarSinBoleta, asociacionesSinBoleta,
+  sesionesParaAsociar, asociarSinBoleta, asociacionesSinBoleta, sugerenciaPara,
 } from '../../../lib/sumup';
 import { codigoValido } from '../../../lib/sumupMatch';
 
@@ -16,8 +16,20 @@ const json = (b: unknown, status = 200) => Response.json(b, { status });
 const esId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 
 // GET → cobros por asociar, últimos cobros y sesiones sin pagar para elegir.
-export const GET: APIRoute = async () => {
+export const GET: APIRoute = async ({ url }) => {
   if (!sumupConfigurado()) return json({ ok: true, configurado: false });
+  // ?pendientes=1 (panel de la sesión en la agenda, 9 dic 2026): solo los cobros por asociar con su
+  // sesión sugerida. Rápido: no llama a SumUp (lee lo que dejó el cron cada 5 min).
+  if (url.searchParams.get('pendientes') === '1') {
+    try {
+      const pendientes = await porAsociarVigentes();
+      const sugeridas = await Promise.all(pendientes.map((c) => sugerenciaPara(c).catch(() => null)));
+      return json({ ok: true, configurado: true, porAsociar: pendientes.map((c, i) => ({ codigo: c.codigo, monto: c.monto, cuando: c.cuando, tarjeta: c.tarjeta ?? null, sugeridaId: sugeridas[i]?.id ?? null })) });
+    } catch (e) {
+      console.error('[sumup] GET pendientes:', (e as Error).message);
+      return json({ ok: false, error: 'No se pudieron leer los cobros de SumUp. Intenta de nuevo en un minuto.' }, 502);
+    }
+  }
   try {
     const [estado, pendientes, sesiones, sesionesPaciente, recientes] = await Promise.all([
       leerEstado(), porAsociarVigentes(), sesionesParaElegir(), sesionesParaAsociar(), cobrosExitosos(new Date(Date.now() - 14 * 86400_000).toISOString()),
@@ -30,9 +42,14 @@ export const GET: APIRoute = async () => {
     const porCodigo = new Map<string, any[]>();
     for (const u of usadas ?? []) porCodigo.set(u.mp_payment_id.slice(6), [...(porCodigo.get(u.mp_payment_id.slice(6)) ?? []), u]);
     const ignorados = new Set(estado.ignorados);
+    // Sesión sugerida de cada cobro por asociar (si falla la lectura, simplemente no se sugiere).
+    const sugeridas = await Promise.all(pendientes.map((c) => sugerenciaPara(c).catch(() => null)));
     return json({
       ok: true, configurado: true,
-      porAsociar: pendientes,
+      porAsociar: pendientes.map((c, i) => {
+        const s = sugeridas[i];
+        return { ...c, sugerida: s ? { id: s.id, patient_name: (s as any).patient_name ?? '', session_date: s.session_date, session_time: s.session_time, amount: s.amount } : null };
+      }),
       recientes: recientes.map((c) => ({ ...c, sesiones: porCodigo.get(c.codigo) ?? [], ignorado: ignorados.has(c.codigo), sinBoleta: sinBoleta.get(c.codigo) ?? null })),
       sesiones,
       sesionesPaciente,

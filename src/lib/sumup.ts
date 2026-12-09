@@ -23,7 +23,7 @@ import { upsertPatientFromBooking, fichaDesdePrimerPago } from './patients';
 import { agregarLineaNotas } from './apigateway';
 import { markBookingPaidInCalendar, syncBookingToCalendar } from './syncCalendar';
 import { todayCL } from './dateUtils';
-import { NOTA_PAGO_SUMUP, pagoSumUp, sesionParaCobro, esPresencial, sesionCobrable, codigoValido, enHoraChile, type CobroSumUp, type SesionCandidata } from './sumupMatch';
+import { NOTA_PAGO_SUMUP, pagoSumUp, sesionParaCobro, pacienteDeLaVentana, sesionDelPacienteParaCobro, esPresencial, sesionCobrable, codigoValido, enHoraChile, type CobroSumUp, type SesionCandidata } from './sumupMatch';
 
 export const SUMUP_MERCHANT = 'M421JSNB';
 const API = 'https://api.sumup.com';
@@ -326,11 +326,38 @@ export async function registrarPagoSumUp(ids: string[], cobro: CobroSumUp, orige
   return { ok: true, pagadas: idsPagadas };
 }
 
-/** Sesiones sin pagar para elegir a mano: de los últimos 60 días a los próximos 7. */
+/**
+ * Sesión sugerida para un cobro por asociar (9 dic 2026): la paciente atendida a esa hora ya tenía
+ * pagada su sesión (típico: pagó por Flow y en la consulta le cobran la próxima) → su sesión sin pagar
+ * con el monto exacto (reglas en sumupMatch.ts). Solo se muestra: Vale confirma con un toque.
+ */
+export async function sugerenciaPara(c: CobroSumUp): Promise<(SesionCandidata & { patient_name?: string }) | null> {
+  if (!esPresencial(c)) return null;
+  const { data: delDia, error: eDia } = await supabase.from('bookings').select(COLS).eq('session_date', enHoraChile(c.cuando).fecha);
+  if (eDia) throw new Error(eDia.message);
+  const dia = (delDia ?? []) as SesionCandidata[];
+  const p = pacienteDeLaVentana(c, dia);
+  if (!p) return null;
+  // Dos consultas simples (correo y teléfono) en vez de un .or() armado con datos de la paciente.
+  // mismaPaciente() vuelve a comparar: lo que traigan de más no se usa.
+  const suyas: SesionCandidata[] = [];
+  const correoP = String(p.patient_email ?? '').trim();
+  const telP = String(p.patient_phone ?? '').replace(/\D/g, '').slice(-9);
+  for (const q of [correoP && supabase.from('bookings').select(COLS).is('paid_at', null).ilike('patient_email', correoP.replace(/[%\\]/g, '')).limit(100),
+                   telP.length === 9 && supabase.from('bookings').select(COLS).is('paid_at', null).like('patient_phone', `%${telP}`).limit(100)]) {
+    if (!q) continue;
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    suyas.push(...((data ?? []) as SesionCandidata[]));
+  }
+  return sesionDelPacienteParaCobro(c, dia, suyas);
+}
+
+/** Sesiones sin pagar para elegir a mano: de los últimos 60 días a los próximos 30 (se cobran por adelantado). */
 export async function sesionesParaElegir(): Promise<any[]> {
   const hoy = Date.now();
   const desde = new Date(hoy - 60 * 86400_000).toISOString().slice(0, 10);
-  const hasta = new Date(hoy + 7 * 86400_000).toISOString().slice(0, 10);
+  const hasta = new Date(hoy + 30 * 86400_000).toISOString().slice(0, 10);
   const { data } = await supabase.from('bookings').select('id, patient_name, session_date, session_time, amount, status, paid_at, debt_voided')
     .is('paid_at', null).not('status', 'in', '(cancelled,expired)').or('debt_voided.is.null,debt_voided.eq.false')
     .gte('session_date', desde).lte('session_date', hasta).gt('amount', 0)
@@ -489,6 +516,8 @@ export async function sincronizarSumUp(opts: { hastaMs?: number } = {}): Promise
       const { data: delDia, error: eDia } = await supabase.from('bookings').select(COLS).eq('session_date', enHoraChile(c.cuando).fecha);
       if (eDia) throw new Error(eDia.message);
       elegida = sesionParaCobro(c, (delDia ?? []) as SesionCandidata[])?.id ?? null;
+      // La «sesión sugerida» (sugerenciaPara) NUNCA se asocia sola: Vale la confirma con un toque en Cobros
+      // (pidió hacerlo a mano para que el sistema no se equivoque, 9 dic 2026).
     }
     // Cobro no presencial que no vino de un link conocido: se espera 2 h antes de pedirle a Vale que lo
     // asocie (si la lectura del link falló una vez, la próxima pasada lo asocia solo).
