@@ -16,8 +16,20 @@ const json = (b: unknown, status = 200) => Response.json(b, { status });
 const esId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v);
 
 // GET → cobros por asociar, últimos cobros y sesiones sin pagar para elegir.
-export const GET: APIRoute = async () => {
+export const GET: APIRoute = async ({ url }) => {
   if (!sumupConfigurado()) return json({ ok: true, configurado: false });
+  // ?pendientes=1 (panel de la sesión en la agenda, 9 dic 2026): solo los cobros por asociar con su
+  // sesión sugerida. Rápido: no llama a SumUp (lee lo que dejó el cron cada 5 min).
+  if (url.searchParams.get('pendientes') === '1') {
+    try {
+      const pendientes = await porAsociarVigentes();
+      const sugeridas = await Promise.all(pendientes.map((c) => sugerenciaPara(c).catch(() => null)));
+      return json({ ok: true, configurado: true, porAsociar: pendientes.map((c, i) => ({ codigo: c.codigo, monto: c.monto, cuando: c.cuando, tarjeta: c.tarjeta ?? null, sugeridaId: sugeridas[i]?.id ?? null })) });
+    } catch (e) {
+      console.error('[sumup] GET pendientes:', (e as Error).message);
+      return json({ ok: false, error: 'No se pudieron leer los cobros de SumUp. Intenta de nuevo en un minuto.' }, 502);
+    }
+  }
   try {
     const [estado, pendientes, sesiones, sesionesPaciente, recientes] = await Promise.all([
       leerEstado(), porAsociarVigentes(), sesionesParaElegir(), sesionesParaAsociar(), cobrosExitosos(new Date(Date.now() - 14 * 86400_000).toISOString()),

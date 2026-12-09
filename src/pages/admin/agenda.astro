@@ -1567,6 +1567,9 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
               <button type="button" id="sp-sumup-tap" class="btn btn-outline btn-sm">En la consulta</button>
               <button type="button" id="sp-sumup-link" class="btn btn-outline btn-sm">Link de pago</button>
             </div>
+            <!-- Cobros de SumUp que no quedaron enlazados solos (9 dic 2026): Vale elige aquí el de esta
+                 sesión y la deja pagada con ese cobro; sale la boleta y los correos como con Flow. -->
+            <div id="sp-sumup-pend" style="display:none;margin-top:0.55rem;"></div>
             <p id="sp-sumup-msg" style="font-size:0.75rem;color:var(--stone);margin:0.4rem 0 0;display:none;"></p>
             <div id="sp-sumup-acciones" style="display:none;gap:0.4rem;flex-wrap:wrap;margin-top:0.4rem;"></div>
           </div>
@@ -3124,6 +3127,67 @@ function spSumUpPreparar(b) {
   if (link) link.disabled = false; // un link pedido para otra sesión no deja el botón bloqueado aquí
   const caja = document.getElementById('sp-sumup');
   if (caja) caja.style.display = sumupActivo && (b.amount ?? 0) > 0 ? '' : 'none';
+  if (sumupActivo && (b.amount ?? 0) > 0) spSumUpPendientes(b);
+  else { const pend = document.getElementById('sp-sumup-pend'); if (pend) { pend.style.display = 'none'; pend.innerHTML = ''; } }
+}
+// Cobros de SumUp sin sesión del mismo monto que esta sesión: «Este es su pago» la deja pagada con ese
+// cobro (acción 'asociar' de siempre: el servidor vuelve a leer el cobro en SumUp). El que parece ser
+// de esta paciente (sumupMatch.ts) va primero y marcado. Nada se enlaza sin el toque de Vale.
+async function spSumUpPendientes(b) {
+  const caja = document.getElementById('sp-sumup-pend');
+  if (!caja) return;
+  caja.style.display = 'none'; caja.innerHTML = '';
+  let d;
+  try {
+    const r = await fetch('/api/admin/sumup?pendientes=1').catch(() => null);
+    d = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok || d.error) return;
+  } catch { return; }
+  if (spSumUpSesion !== b) return; // ya abrió otra sesión
+  const lista = (d.porAsociar || []).filter((c) => Number(c.monto) === Number(b.amount))
+    .sort((x, y) => (y.sugeridaId === b.id) - (x.sugeridaId === b.id) || String(y.cuando).localeCompare(String(x.cuando)))
+    .slice(0, 4);
+  if (!lista.length) return;
+  const fecha = (iso) => new Date(iso).toLocaleString('es-CL', { timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  const titulo = document.createElement('p');
+  titulo.style.cssText = 'font-size:0.75rem;font-weight:600;margin:0 0 0.35rem;color:#b45309;';
+  titulo.textContent = lista.length === 1 ? 'Hay un cobro de SumUp sin sesión por este monto:' : 'Hay cobros de SumUp sin sesión por este monto:';
+  caja.appendChild(titulo);
+  for (const c of lista) {
+    const fila = document.createElement('div');
+    const esSuyo = c.sugeridaId === b.id;
+    fila.style.cssText = `border:1px solid ${esSuyo ? '#15803d' : 'var(--dust)'};background:${esSuyo ? '#f0fdf4' : 'transparent'};border-radius:var(--radius);padding:0.55rem;margin-bottom:0.4rem;`;
+    const txt = document.createElement('p');
+    txt.style.cssText = 'font-size:0.8rem;margin:0 0 0.45rem;line-height:1.4;';
+    txt.textContent = `${formatCLP(c.monto)} · ${fecha(c.cuando)}${c.tarjeta ? ` · ${c.tarjeta}` : ''}`;
+    if (esSuyo) {
+      const nota = document.createElement('strong');
+      nota.style.cssText = 'display:block;color:#15803d;margin-top:0.2rem;';
+      nota.textContent = 'Parece ser de esta sesión: lo cobraste mientras atendías a esta misma persona.';
+      txt.appendChild(nota);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = esSuyo ? 'btn btn-dark' : 'btn btn-outline';
+    btn.style.cssText = 'width:100%;min-height:44px;white-space:normal;line-height:1.3;padding:0.55rem 0.7rem;text-align:center;';
+    btn.textContent = 'Es su pago: marcar pagada y emitir boleta';
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; btn.textContent = 'Enlazando…';
+      try {
+        await spSumUpPost({ action: 'asociar', codigo: c.codigo, ids: [b.id] });
+        spSumUpMsg(b.session_date > new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' })
+          ? 'Listo: la sesión quedó pagada con ese cobro. Le llega la confirmación y la boleta sale sola el día de la sesión.'
+          : 'Listo: la sesión quedó pagada con ese cobro. La boleta y los correos van saliendo.');
+        caja.style.display = 'none';
+        setTimeout(() => location.assign(location.pathname + '?booking=' + encodeURIComponent(b.id)), 1800);
+      } catch (e) {
+        spSumUpMsg(e.message);
+        btn.disabled = false; btn.textContent = 'Es su pago: marcar pagada y emitir boleta';
+      }
+    });
+    fila.append(txt, btn);
+    caja.appendChild(fila);
+  }
+  caja.style.display = 'block';
 }
 function spSumUpMsg(t) { const m = document.getElementById('sp-sumup-msg'); m.textContent = t; m.style.display = 'block'; }
 async function spSumUpPost(body) {
