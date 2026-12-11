@@ -354,7 +354,17 @@ export function decisionSegundo(requiereAprobacion: boolean, fila: { estado: str
   return requiereAprobacion ? { aprobacion: true, candidato: false } : { aprobacion: false, candidato: true };
 }
 
+/**
+ * Mensajes a ex pacientes (2A "Tu próxima sesión" y 3A en pausa) esperan siempre la aprobación de Vale
+ * (pedido del 11 dic 2026). Sin fila se crea "por aprobar"; solo un "aprobado" (o un error aprobado con
+ * intentos) entra a la lista de envío. Es decisionSegundo con aprobación siempre requerida.
+ * Consultas (1A, 1B), sesión sin pagar (4A), boletas, pasos a seguir y recordatorios no cambian.
+ */
+export function decisionConAprobacion(fila: { estado: string; intentos: number } | null): { aprobacion: boolean; candidato: boolean } {
+  return decisionSegundo(true, fila);
+}
+
 /** ¿Se descarta una fila por aprobar/aprobada que ya no está en el plan? (claves "clave|paso|referencia") */
 export function debeDescartar(f: { clave: string; paso: string; referencia: string; estado: string }, vigentes: ReadonlySet<string>): boolean {
-  return (f.paso === '3A' || f.paso === '1B') && (f.estado === 'por_aprobar' || f.estado === 'aprobado') && !vigentes.has(`${f.clave}|${f.paso}|${f.referencia}`);
+  return (f.paso === '3A' || f.paso === '1B' || f.paso === '2A') && (f.estado === 'por_aprobar' || f.estado === 'aprobado') && !vigentes.has(`${f.clave}|${f.paso}|${f.referencia}`);
 }

@@ -5,7 +5,7 @@ import {
   fechaEnPalabras, sumarDias, diasEntre, enHorarioDeEnvio, primerNombre, normalizarTelefono, mismoTelefono,
   detectarCodigo, intervaloHabitual, pasoConsulta, pasoPaciente, cobroPendienteVencido, elegirCanal,
   enviadosRecientes, sePuedeReintentar, DIA_MS, codigoDeAnuncio, mediodiaChile, unirSesiones, eventosDePersona,
-  segundoRequiereAprobacion, envioTrabado, mismoNombreFuerte, reservaVigente, decisionSegundo, debeDescartar, type Consulta,
+  segundoRequiereAprobacion, envioTrabado, mismoNombreFuerte, reservaVigente, decisionSegundo, decisionConAprobacion, debeDescartar, type Consulta,
 } from './reglas';
 import { textoWhatsapp, correoTextoPlano, PLANTILLAS, variablesPlantilla } from './textos';
 
@@ -268,4 +268,17 @@ test('1B por correo: por aprobar → «No me respondió: enviar el segundo» →
   // Error con intentos: se reintenta y se sigue mostrando.
   assert.deepEqual(decisionSegundo(true, { estado: 'error', intentos: 1 }), { aprobacion: true, candidato: true });
   assert.deepEqual(decisionSegundo(true, { estado: 'error', intentos: 3 }), { aprobacion: true, candidato: false });
+});
+
+test('ex pacientes (2A «Tu próxima sesión»): nunca sale sin un «aprobado» (11 dic 2026)', () => {
+  assert.deepEqual(decisionConAprobacion(null), { aprobacion: true, candidato: false });
+  assert.deepEqual(decisionConAprobacion({ estado: 'por_aprobar', intentos: 0 }), { aprobacion: true, candidato: false });
+  assert.deepEqual(decisionConAprobacion({ estado: 'aprobado', intentos: 0 }), { aprobacion: true, candidato: true });
+  assert.deepEqual(decisionConAprobacion({ estado: 'en_curso', intentos: 1 }), { aprobacion: true, candidato: false });
+  for (const estado of ['enviado', 'descartado', 'omitido']) assert.deepEqual(decisionConAprobacion({ estado, intentos: 1 }), { aprobacion: false, candidato: false });
+  // Un 2A por aprobar que dejó de corresponder (agendó) se descarta; uno vigente no.
+  assert.equal(debeDescartar({ clave: 'paciente:1', paso: '2A', referencia: '2026-11-01', estado: 'por_aprobar' }, new Set()), true);
+  assert.equal(debeDescartar({ clave: 'paciente:1', paso: '2A', referencia: '2026-11-01', estado: 'aprobado' }, new Set(['paciente:1|2A|2026-11-01'])), false);
+  // Consultas y sesión sin pagar no pasan por aquí: un 4A nunca se descarta por esta regla.
+  assert.equal(debeDescartar({ clave: 'paciente:1', paso: '4A', referencia: 'b1', estado: 'por_aprobar' }, new Set()), false);
 });
