@@ -109,14 +109,14 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       return volver('Listo: no se le escribirá.');
     }
 
-    // Mensajes que esperan a Vale: desde el 11 dic 2026, todos los seguimientos.
+    // Mensajes que esperan a Vale: 2A y 3A (ex pacientes) y 1B de consultas por correo.
     case 'aprobar':
     case 'descartar': {
       const envioId = Number(id);
       if (!Number.isInteger(envioId) || envioId <= 0) return volver('Aviso no válido.', false);
       const { data, error } = await supabase.from('seguimiento_envios')
         .update({ estado: accion === 'aprobar' ? 'aprobado' : 'descartado', motivo: accion === 'aprobar' ? 'Aprobado por Valentina' : 'Descartado por Valentina' })
-        .eq('id', envioId).in('paso', ['1A', '1B', '2A', '3A', '4A']).eq('estado', 'por_aprobar').select('id');
+        .eq('id', envioId).in('paso', ['2A', '3A', '1B']).eq('estado', 'por_aprobar').select('id');
       if (error || !data?.length) return volver('Ese aviso ya no está pendiente.', false);
       return volver(accion === 'aprobar'
         ? 'Aprobado: el mensaje sale en el próximo horario de envío (lunes a sábado, de 10:00 a 20:00).'

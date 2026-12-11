@@ -219,28 +219,10 @@ test('mediodía de Chile según el horario vigente', () => {
   assert.equal(mediodiaChile('2026-07-15'), '2026-07-15T16:00:00.000Z'); // invierno (UTC-4)
 });
 
-test('1B espera aprobación (correo o WhatsApp) salvo que Vale ya lo confirmó', () => {
+test('1B por correo espera aprobación salvo que Vale ya lo confirmó; WhatsApp no', () => {
   assert.equal(segundoRequiereAprobacion({ email: 'a@b.cl' }), true);
   assert.equal(segundoRequiereAprobacion({ email: 'a@b.cl', segundo_aprobado: true }), false);
-  assert.equal(segundoRequiereAprobacion({ email: null }), true);
-  assert.equal(segundoRequiereAprobacion({ email: null, segundo_aprobado: true }), false);
-});
-
-test('todo seguimiento espera aprobación: nada sale sin un «aprobado» (11 dic 2026)', () => {
-  // Sin fila: va a "Esperando tu aprobación" y no se envía.
-  assert.deepEqual(decisionConAprobacion(null), { aprobacion: true, candidato: false });
-  // Por aprobar: sigue esperando.
-  assert.deepEqual(decisionConAprobacion({ estado: 'por_aprobar', intentos: 0 }), { aprobacion: true, candidato: false });
-  // Aprobado por Vale: se envía (y sigue a la vista hasta que sale).
-  assert.deepEqual(decisionConAprobacion({ estado: 'aprobado', intentos: 0 }), { aprobacion: true, candidato: true });
-  // Enviando: se muestra, no se toma otra vez.
-  assert.deepEqual(decisionConAprobacion({ estado: 'en_curso', intentos: 1 }), { aprobacion: true, candidato: false });
-  // Enviado, descartado u omitido: nada más.
-  for (const estado of ['enviado', 'descartado', 'omitido']) assert.deepEqual(decisionConAprobacion({ estado, intentos: 1 }), { aprobacion: false, candidato: false });
-  // Un 2A o 4A por aprobar que dejó de corresponder (agendó, pagó) se descarta; uno vigente no.
-  assert.equal(debeDescartar({ clave: 'paciente:1', paso: '2A', referencia: '2026-11-01', estado: 'por_aprobar' }, new Set()), true);
-  assert.equal(debeDescartar({ clave: 'paciente:1', paso: '4A', referencia: 'b1', estado: 'aprobado' }, new Set(['paciente:1|4A|b1'])), false);
-  assert.equal(debeDescartar({ clave: 'resumen', paso: 'resumen', referencia: '', estado: 'por_aprobar' }, new Set()), false);
+  assert.equal(segundoRequiereAprobacion({ email: null }), false);
 });
 
 test('envío trabado: en curso hace más de 1 hora', () => {
@@ -286,4 +268,17 @@ test('1B por correo: por aprobar → «No me respondió: enviar el segundo» →
   // Error con intentos: se reintenta y se sigue mostrando.
   assert.deepEqual(decisionSegundo(true, { estado: 'error', intentos: 1 }), { aprobacion: true, candidato: true });
   assert.deepEqual(decisionSegundo(true, { estado: 'error', intentos: 3 }), { aprobacion: true, candidato: false });
+});
+
+test('ex pacientes (2A «Tu próxima sesión»): nunca sale sin un «aprobado» (11 dic 2026)', () => {
+  assert.deepEqual(decisionConAprobacion(null), { aprobacion: true, candidato: false });
+  assert.deepEqual(decisionConAprobacion({ estado: 'por_aprobar', intentos: 0 }), { aprobacion: true, candidato: false });
+  assert.deepEqual(decisionConAprobacion({ estado: 'aprobado', intentos: 0 }), { aprobacion: true, candidato: true });
+  assert.deepEqual(decisionConAprobacion({ estado: 'en_curso', intentos: 1 }), { aprobacion: true, candidato: false });
+  for (const estado of ['enviado', 'descartado', 'omitido']) assert.deepEqual(decisionConAprobacion({ estado, intentos: 1 }), { aprobacion: false, candidato: false });
+  // Un 2A por aprobar que dejó de corresponder (agendó) se descarta; uno vigente no.
+  assert.equal(debeDescartar({ clave: 'paciente:1', paso: '2A', referencia: '2026-11-01', estado: 'por_aprobar' }, new Set()), true);
+  assert.equal(debeDescartar({ clave: 'paciente:1', paso: '2A', referencia: '2026-11-01', estado: 'aprobado' }, new Set(['paciente:1|2A|2026-11-01'])), false);
+  // Consultas y sesión sin pagar no pasan por aquí: un 4A nunca se descarta por esta regla.
+  assert.equal(debeDescartar({ clave: 'paciente:1', paso: '4A', referencia: 'b1', estado: 'por_aprobar' }, new Set()), false);
 });

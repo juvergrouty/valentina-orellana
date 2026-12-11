@@ -323,10 +323,8 @@ export function unirSesiones(reservas: SesionPaciente[], eventos: EventoCalendar
 
 /** Consulta nueva por correo: el 1B espera la confirmación de Vale (las respuestas por correo no se
  *  detectan solas), salvo que ella ya haya marcado "No respondió: enviar el segundo". */
-/** Desde el 11 dic 2026 (pedido de Vale) todo seguimiento espera su aprobación: el 1B solo sale sin
- *  preguntar si Vale ya lo aprobó con "No me respondió: enviar el segundo" (segundo_aprobado). */
 export function segundoRequiereAprobacion(p: { email: string | null; segundo_aprobado?: boolean | null }): boolean {
-  return p.segundo_aprobado !== true;
+  return !!normalizarCorreo(p.email) && p.segundo_aprobado !== true;
 }
 
 /** ¿La reserva es una hora real (agendada, realizada o pagada)? Además de confirmada o cobrable
@@ -357,10 +355,10 @@ export function decisionSegundo(requiereAprobacion: boolean, fila: { estado: str
 }
 
 /**
- * Aprobación previa para TODOS los seguimientos (pedido de Vale, 11 dic 2026): ningún 1A, 1B, 2A, 3A
- * ni 4A sale solo. Sin fila se crea "por aprobar"; solo un "aprobado" (o un error aprobado con
+ * Mensajes a ex pacientes (2A "Tu próxima sesión" y 3A en pausa) esperan siempre la aprobación de Vale
+ * (pedido del 11 dic 2026). Sin fila se crea "por aprobar"; solo un "aprobado" (o un error aprobado con
  * intentos) entra a la lista de envío. Es decisionSegundo con aprobación siempre requerida.
- * Boletas, pasos a seguir, recordatorios y avisos de reserva NO pasan por aquí (siguen automáticos).
+ * Consultas (1A, 1B), sesión sin pagar (4A), boletas, pasos a seguir y recordatorios no cambian.
  */
 export function decisionConAprobacion(fila: { estado: string; intentos: number } | null): { aprobacion: boolean; candidato: boolean } {
   return decisionSegundo(true, fila);
@@ -368,5 +366,5 @@ export function decisionConAprobacion(fila: { estado: string; intentos: number }
 
 /** ¿Se descarta una fila por aprobar/aprobada que ya no está en el plan? (claves "clave|paso|referencia") */
 export function debeDescartar(f: { clave: string; paso: string; referencia: string; estado: string }, vigentes: ReadonlySet<string>): boolean {
-  return f.paso !== 'resumen' && (f.estado === 'por_aprobar' || f.estado === 'aprobado') && !vigentes.has(`${f.clave}|${f.paso}|${f.referencia}`);
+  return (f.paso === '3A' || f.paso === '1B' || f.paso === '2A') && (f.estado === 'por_aprobar' || f.estado === 'aprobado') && !vigentes.has(`${f.clave}|${f.paso}|${f.referencia}`);
 }
