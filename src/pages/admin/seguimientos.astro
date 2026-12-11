@@ -107,7 +107,7 @@ const btn = (accion: string, id: string | number, texto: string, clase: string) 
     {(plan?.aprobaciones.length ?? 0) > 0 && (
       <section class="mb-8">
         <h2 class="font-semibold mb-2">Esperando tu aprobación</h2>
-        <p class="text-gray-600 mb-2">Pacientes con 30 días o más desde su última sesión y sin hora, y consultas por correo a las que tocaría el segundo mensaje (por correo no se ve si te respondieron). Estos mensajes solo salen si los apruebas.</p>
+        <p class="text-gray-600 mb-2">Todos los seguimientos esperan tu aprobación: consultas nuevas que no agendaron, pacientes sin próxima hora o en pausa, y sesiones pendientes de pago. Solo salen los que apruebes, de lunes a sábado de 10:00 a 20:00. Boletas, pasos a seguir, recordatorios y avisos de reserva siguen saliendo solos.</p>
         <ul class="flex flex-col gap-2">
           {plan!.aprobaciones.map((p) => (
             <li class="p-3 border rounded bg-white">

@@ -22,10 +22,10 @@ import { sendSeguimientoEmail, sendResumenSeguimientos, ADMIN_EMAIL_FALLBACK, ty
 import {
   pasoConsulta, pasoPaciente, cobroPendienteVencido, elegirCanal, enviadosRecientes, sePuedeReintentar, envioTrabado,
   enHorarioDeEnvio, fechaEnPalabras, primerNombre, mismoTelefono, normalizarCorreo, normalizarTelefono, diasEntre,
-  sumarDias, eventosDePersona, unirSesiones, segundoRequiereAprobacion, codigoDeAnuncio, reservaVigente, decisionSegundo, debeDescartar, MAX_INTENTOS, TOPE_MENSAJES,
+  sumarDias, eventosDePersona, unirSesiones, segundoRequiereAprobacion, codigoDeAnuncio, reservaVigente, decisionSegundo, decisionConAprobacion, debeDescartar, MAX_INTENTOS, TOPE_MENSAJES,
   type Canal, type Consulta, type EventoCalendario, type SesionPaciente,
 } from './reglas';
-import { textoWhatsapp, plantillaDe, variablesPlantilla, IDIOMA_PLANTILLAS, NOMBRE_PASO, type Paso, type DatosTexto } from './textos';
+import { textoWhatsapp, correoTextoPlano, plantillaDe, variablesPlantilla, IDIOMA_PLANTILLAS, NOMBRE_PASO, type Paso, type DatosTexto } from './textos';
 import type { EventoWhatsapp } from './webhookWhatsapp';
 import { anotarDecisiones } from '../decisionesDb';
 
@@ -58,9 +58,9 @@ export type Candidato = {
   clave: string; paso: Paso; referencia: string; nombre: string; email: string | null; telefono: string | null;
   ultimoEntrante: string | null; datos: DatosTexto; personaId?: string; agrupadas?: string[]; envioId?: number;
 };
-/** Mensaje que espera a Vale: 3A (pausa) o 1B de una consulta por correo. */
+/** Mensaje que espera a Vale. Desde el 11 dic 2026, todos los seguimientos (1A, 1B, 2A, 3A, 4A). */
 export type Aprobacion = {
-  paso: '3A' | '1B'; envioId: number | null; clave: string; referencia: string; nombre: string; detalle: string;
+  paso: Paso; envioId: number | null; clave: string; referencia: string; nombre: string; detalle: string;
   estado: string; motivo: string | null; intentos: number; texto: string; patientId?: string; personaId?: string;
 };
 export type FilaConsulta = Persona & { motivo: string; tiene1B: boolean };
@@ -175,8 +175,21 @@ export async function planSeguimientos(ahora = Date.now()): Promise<Plan> {
   plan.trabados = envios.filter((e) => envioTrabado(e, ahora));
   const enviosDe = (clave: string) => envios.filter((e) => e.clave === clave);
   const existe = (clave: string, paso: string, ref: string) => envios.find((e) => e.clave === clave && e.paso === paso && e.referencia === ref);
-  // Un paso ya registrado solo vuelve a la lista si falló y le quedan intentos (nunca dos veces).
-  const yaTomado = (clave: string, paso: string, ref: string) => { const f = existe(clave, paso, ref); return !!f && !sePuedeReintentar(f); };
+  // Todo seguimiento pasa por "Esperando tu aprobación" (pedido de Vale, 11 dic 2026): solo un aprobado sale.
+  const conAprobacion = (cand: Candidato, detalle: string, extra: { patientId?: string; personaId?: string } = {}) => {
+    const fila = existe(cand.clave, cand.paso, cand.referencia) ?? null;
+    const dec = decisionConAprobacion(fila);
+    if (dec.aprobacion) {
+      const porCorreo = !!normalizarCorreo(cand.email);
+      plan.aprobaciones.push({
+        paso: cand.paso, envioId: fila?.id ?? null, clave: cand.clave, referencia: cand.referencia, nombre: cand.nombre,
+        detalle: `${detalle} · ${porCorreo ? 'por correo' : 'por WhatsApp'}`,
+        estado: fila?.estado ?? 'nueva', motivo: fila?.motivo ?? null, intentos: fila?.intentos ?? 0,
+        texto: porCorreo ? correoTextoPlano(cand.paso, cand.datos) : textoWhatsapp(cand.paso, cand.datos), ...extra,
+      });
+    }
+    if (dec.candidato) plan.candidatos.push(fila ? { ...cand, envioId: fila.id } : cand);
+  };
   const vigente = (b: Reserva) => reservaVigente(b, esCobrable(b));
   const sesionDe = (b: Reserva): SesionPaciente => ({ session_date: b.session_date, vigente: vigente(b), no_show: b.no_show, payment_note: b.payment_note });
   // "No escribir": por ficha, o una consulta marcada con el mismo correo o teléfono (pasa a paciente al agendar).
@@ -212,7 +225,7 @@ export async function planSeguimientos(ahora = Date.now()): Promise<Plan> {
       if (dec.candidato) plan.candidatos.push(fila ? { ...cand, envioId: fila.id } : cand);
       continue;
     }
-    if (!yaTomado(clave, d.paso, '')) plan.candidatos.push(cand);
+    conAprobacion(cand, NOMBRE_PASO[d.paso], { personaId: p.id });
   }
 
   // Sesiones por persona: reservas por correo + eventos del calendario, sin repetir el día.
@@ -238,16 +251,18 @@ export async function planSeguimientos(ahora = Date.now()): Promise<Plan> {
     const tel = f.phone ?? lista[0].patient_phone;
     if (enVuelta(correo, tel) || hoyEnviado('2A', correo, tel)) continue;
     const clave = `paciente:${f.id}`;
-    const pendientes = lista.filter((b) => !yaTomado(clave, '4A', b.id)).sort((a, b) => b.session_date.localeCompare(a.session_date));
+    // Las ya enviadas, descartadas u omitidas no vuelven; las por aprobar o aprobadas siguen en la lista.
+    const pendientes = lista.filter((b) => { const d = decisionConAprobacion(existe(clave, '4A', b.id) ?? null); return d.aprobacion || d.candidato; })
+      .sort((a, b) => b.session_date.localeCompare(a.session_date));
     if (!pendientes.length) continue;
     const [b, ...resto] = pendientes;
     yaEnEstaVuelta.push({ email: correo, tel });
     plan.pacientes.push({ patientId: f.id, nombre: f.name ?? b.patient_name, detalle: `Sesión del ${fechaEnPalabras(b.session_date)} pendiente de pago`, noEscribir: false });
-    plan.candidatos.push({
+    conAprobacion({
       clave, paso: '4A', referencia: b.id, nombre: f.name ?? b.patient_name, email: f.email, telefono: tel, ultimoEntrante: null,
       datos: { nombre: primerNombre(f.name ?? b.patient_name), fecha: fechaEnPalabras(b.session_date), enlace: `${SITIO}/pagar/${f.id}` },
       agrupadas: resto.map((x) => x.id),
-    });
+    }, `Sesión del ${fechaEnPalabras(b.session_date)} pendiente de pago`, { patientId: f.id });
   }
 
   // ── Secuencias 2 y 3: pacientes activas ──
@@ -269,9 +284,8 @@ export async function planSeguimientos(ahora = Date.now()): Promise<Plan> {
         && ((!!normalizarCorreo(e.email) && normalizarCorreo(e.email) === correo) || (!!f.phone && mismoTelefono(e.telefono, f.phone))))) continue;
       yaEnEstaVuelta.push({ email: correo, tel: f.phone });
       plan.pacientes.push({ patientId: f.id, nombre, detalle: `Última sesión hace ${d.dias} días (suele venir cada ${d.intervalo})`, noEscribir: false });
-      if (!yaTomado(clave, '2A', d.referencia)) {
-        plan.candidatos.push({ clave, paso: '2A', referencia: d.referencia, nombre, email: f.email, telefono: f.phone, ultimoEntrante: null, datos: { nombre: primerNombre(nombre) } });
-      }
+      conAprobacion({ clave, paso: '2A', referencia: d.referencia, nombre, email: f.email, telefono: f.phone, ultimoEntrante: null, datos: { nombre: primerNombre(nombre) } },
+        `Última sesión hace ${d.dias} días (suele venir cada ${d.intervalo})`, { patientId: f.id });
     } else {
       const fila = existe(clave, '3A', d.referencia);
       if (!fila || ['por_aprobar', 'aprobado', 'error', 'en_curso'].includes(fila.estado)) {
@@ -365,7 +379,7 @@ export async function ejecutarSeguimientos(ahora = Date.now()): Promise<Resultad
     await supabase.from('seguimiento_personas').update({ estado: c.estado, actualizado_at: new Date().toISOString() }).eq('id', c.id);
   }
 
-  // Pausas (3A) y 1B por correo: se crean "por aprobar" (nunca se envían solas).
+  // Todo seguimiento nuevo se crea "por aprobar" (nunca se envía solo; ver decisionConAprobacion).
   for (const a of plan.aprobaciones.filter((x) => x.envioId === null)) {
     const r = await supabase.from('seguimiento_envios').insert({ clave: a.clave, paso: a.paso, referencia: a.referencia, estado: 'por_aprobar', nombre: a.nombre.slice(0, 120) || null });
     if (!r.error) out.porAprobarNuevos++;
