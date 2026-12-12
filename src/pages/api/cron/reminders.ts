@@ -3,7 +3,8 @@ import { cronAutorizado } from '../../../lib/cronAuth';
 import { agregarLineaNotas } from '../../../lib/apigateway';
 import { supabase } from '../../../lib/supabase';
 import { sendReminderEmail, emailTypeEnabled } from '../../../lib/email';
-import { variablesRecordatorio, textoFinal, tocaRecordatorioDiaAnterior, PLANTILLA_RECORDATORIO } from '../../../lib/whatsappMensajes';
+import { variablesRecordatorio, textoFinal, tocaRecordatorio, PLANTILLA_RECORDATORIO } from '../../../lib/whatsappMensajes';
+import { listaFeriados, FERIADOS_CONFIRMADOS } from '../../../lib/feriados';
 import { sendWhatsappText, sendWhatsappTemplate } from '../../../lib/whatsapp';
 import { nowCL, hoursUntilSessionCL } from '../../../lib/dateUtils';
 import { reservarEnvioUnico, terminarEnvioUnico } from '../../../lib/tareasEnvio';
@@ -21,8 +22,9 @@ const CLAVE_WA_TODAS = 'whatsapp_recordatorio_automatico';
 // - Correo (8 oct 2026): el DÍA ANTERIOR, a la misma hora de la sesión (24 h antes), pero
 //   siempre entre las 8:00 y las 21:00 ("Tu sesión es mañana"). Si esa hora ya
 //   pasó (agendó tarde), sale apenas se pueda, nunca después de las 21:00.
-// - WhatsApp (12 dic 2026, pedido de Vale: 24 h antes, ya no 4 h): igual que el correo,
-//   ver tocaRecordatorioDiaAnterior en src/lib/whatsappMensajes.ts.
+// - WhatsApp (12 dic 2026, pedido de Vale): 24 h antes, a la hora de la sesión (8:00–21:00); si ese
+//   día es domingo o feriado, el día hábil anterior (el sábado es hábil). Ver tocaRecordatorio en
+//   src/lib/whatsappMensajes.ts.
 const CORREO_DESDE = 8 * 60, CORREO_HASTA = 21 * 60;
 const minutosDe = (t: string) => { const [h, m] = t.slice(0, 5).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 
@@ -69,6 +71,12 @@ export const GET: APIRoute = async ({ request }) => {
   const manana   = new Date(Date.UTC(ty, tm - 1, td + 1)).toISOString().slice(0, 10);
   const ahoraCL  = nowCL(new Date(now));
   const ahoraMin = ahoraCL.getHours() * 60 + ahoraCL.getMinutes(); // nowCL arma la fecha con la hora de Chile en campos locales
+  // WhatsApp (12 dic 2026): si el día anterior es domingo o feriado, el aviso sale el día hábil
+  // anterior, así que se miran sesiones hasta 6 días adelante (fin de semana largo con feriados).
+  const hastaWa  = new Date(Date.UTC(ty, tm - 1, td + 6)).toISOString().slice(0, 10);
+  let feriados: Set<string>;
+  try { feriados = new Set((await listaFeriados()).map((f) => f.fecha)); }
+  catch { feriados = new Set(FERIADOS_CONFIRMADOS.map((f) => f.fecha)); }
 
   // Sesiones confirmadas de hoy/mañana, aún sin recordatorio enviado. Se piden
   // aunque no tengan correo (para poder mandar el recordatorio de WhatsApp igual).
@@ -81,14 +89,14 @@ export const GET: APIRoute = async ({ request }) => {
       .select('id, patient_name, patient_email, patient_phone, session_type, session_date, session_time, amount, payment_method, service_id, notes, google_event_id, reminder_email_enabled, whatsapp_reminder_enabled')
       .or('status.eq.confirmed,and(status.eq.pending_payment,created_by_admin.eq.true)')
       .gte('session_date', today)
-      .lte('session_date', tomorrow);
+      .lte('session_date', hastaWa);
     if (q.error?.code === '42703') {
       const retry = await supabase
         .from('bookings')
         .select('id, patient_name, patient_email, patient_phone, session_type, session_date, session_time, amount, payment_method, service_id, notes, google_event_id')
         .or('status.eq.confirmed,and(status.eq.pending_payment,created_by_admin.eq.true)')
         .gte('session_date', today)
-        .lte('session_date', tomorrow);
+        .lte('session_date', hastaWa);
       bookings = retry.data;
     } else {
       bookings = q.data;
@@ -108,11 +116,14 @@ export const GET: APIRoute = async ({ request }) => {
     // Notas "vivas" de esta vuelta — si el correo y el WhatsApp se marcan en la
     // misma ejecución, la segunda escritura no debe pisar la marca que dejó la primera.
     let liveNotes = b.notes ?? '';
+    // Sesiones más allá de pasado mañana solo se miran para el WhatsApp (día hábil anterior):
+    // el correo y la limpieza del enlace siguen igual que antes.
+    const soloWa = b.session_date > tomorrow;
 
     // Online: el evento de Calendar (que la paciente ve) queda solo con el Meet directo si era de los que
     // llevaron el enlace propio /sesion/ (18–19 oct 2026). Una sola vez por reserva (registro único, se
     // reintenta si falló), haya o no recordatorio por correo. Mejor esfuerzo: nunca frena los recordatorios.
-    if (String(b.session_type ?? '').includes('online') && b.google_event_id) {
+    if (!soloWa && String(b.session_type ?? '').includes('online') && b.google_event_id) {
       const tareaLimpiar = 'recordatorio-limpiar-enlace-propio';
       if (await reservarEnvioUnico(b.id, tareaLimpiar)) {
         const ok = await limpiarEnlacePropioDelEvento(b.id, b.google_event_id);
@@ -122,7 +133,7 @@ export const GET: APIRoute = async ({ request }) => {
 
     // ── Recordatorio por correo (ventana configurable, default 24h) ──────────
     doEmail: {
-      if (!emailRemindersOn) { skipped++; break doEmail; }
+      if (soloWa || !emailRemindersOn) { skipped++; break doEmail; }
       if (!b.patient_email) { skipped++; break doEmail; }
       if (b.reminder_email_enabled === false) { skipped++; break doEmail; }
       if (liveNotes.includes(MARKER)) { skipped++; break doEmail; }
@@ -176,7 +187,7 @@ export const GET: APIRoute = async ({ request }) => {
       if (!b.patient_phone) { waSkipped++; break doWhatsapp; }
       if (liveNotes.includes(WA_MARKER)) { waSkipped++; break doWhatsapp; }
       if (isNaN(hoursUntil) || hoursUntil <= 0) { waSkipped++; break doWhatsapp; }
-      if (!tocaRecordatorioDiaAnterior({ sesionFecha: b.session_date, sesionHora: time, manana, ahoraMin })) { waSkipped++; break doWhatsapp; }
+      if (!tocaRecordatorio({ sesionFecha: b.session_date, sesionHora: time, hoy: today, ahoraMin, feriados })) { waSkipped++; break doWhatsapp; }
 
       const tareaWa = `recordatorio-whatsapp-24h-${b.session_date}-${time.replace(':', '')}`;
       // Hasta 60 intentos (≈5 h): si WhatsApp se conecta o Meta aprueba la plantilla

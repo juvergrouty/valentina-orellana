@@ -48,10 +48,11 @@ export function variablesLinkPago(p: {
   return [primerNombre(p.nombre), fechaHoraEnPalabras(p.fecha, p.hora), descripcionSesion(p.sessionType), valor, p.link];
 }
 
-// ── 2. Recordatorio el día anterior ────────────────────────────────────────
+// ── 2. Recordatorio 24 horas antes (o el día hábil anterior) ───────────────
+// Sin "mañana": si el aviso sale el sábado para una sesión del lunes, el texto igual calza.
 export const PLANTILLA_RECORDATORIO = {
   nombre: 'recordatorio_sesion_24h',
-  texto: 'Hola {{1}}, te recuerdo tu sesión de mañana {{2}}, {{3}}. Si necesitas cambiarla, respóndeme por aquí. Ps. Valentina Orellana',
+  texto: 'Hola {{1}}, te recuerdo tu sesión del {{2}}, {{3}}. Si necesitas cambiarla, respóndeme por aquí. Ps. Valentina Orellana',
   ejemplo: ['Camila', 'jueves 17 de diciembre a las 18:00', 'online por videollamada'],
 };
 
@@ -66,13 +67,32 @@ export function textoFinal(plantilla: string, vars: string[]): string {
   return plantilla.replace(/\{\{(\d+)\}\}/g, (_, i) => vars[Number(i) - 1] ?? '');
 }
 
+const sumarDias = (iso: string, dias: number) => {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + dias)).toISOString().slice(0, 10);
+};
+const esDomingo = (iso: string) => {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 0;
+};
+
 /**
- * ¿Toca mandar ahora el recordatorio del día anterior? Igual que el correo: el día antes de la
- * sesión, desde la hora de la sesión (acotada a 8:00–21:00) hasta las 21:50 (margen por si la tarea
- * automática falla un rato). Si se agendó con menos de 24 h, no hay recordatorio (ya le llegó el link).
+ * Día en que sale el recordatorio (regla de Vale, 12 dic 2026): 24 horas antes, o sea el día
+ * anterior a la sesión; si ese día es domingo o feriado, el día hábil anterior. El sábado es hábil.
  */
-export function tocaRecordatorioDiaAnterior(p: { sesionFecha: string; sesionHora: string; manana: string; ahoraMin: number }): boolean {
-  if (p.sesionFecha !== p.manana) return false;
+export function diaEnvioRecordatorio(sesionFecha: string, feriados: Set<string>): string {
+  let dia = sumarDias(sesionFecha, -1);
+  for (let i = 0; i < 10 && (esDomingo(dia) || feriados.has(dia)); i++) dia = sumarDias(dia, -1);
+  return dia;
+}
+
+/**
+ * ¿Toca mandar ahora el recordatorio? El día de envío, desde la hora de la sesión (acotada a
+ * 8:00–21:00) hasta las 21:50 (margen por si la tarea automática falla un rato). Si se agendó
+ * después de ese momento, no hay recordatorio (ya le llegó el link al agendar).
+ */
+export function tocaRecordatorio(p: { sesionFecha: string; sesionHora: string; hoy: string; ahoraMin: number; feriados: Set<string> }): boolean {
+  if (diaEnvioRecordatorio(p.sesionFecha, p.feriados) !== p.hoy) return false;
   const [h, m] = p.sesionHora.slice(0, 5).split(':').map(Number);
   const objetivo = Math.min(Math.max((h || 0) * 60 + (m || 0), 8 * 60), 21 * 60);
   return p.ahoraMin >= objetivo && p.ahoraMin <= 21 * 60 + 50;
