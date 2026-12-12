@@ -4,11 +4,14 @@
 
 export type Paso = '1A' | '1B' | '2A' | '3A' | '4A' | '4P';
 
-export type DatosTexto = { nombre: string; fecha?: string; enlace?: string };
+export type DatosTexto = { nombre: string; fecha?: string; enlace?: string; monto?: number };
 
 // Frase de salida en 1B y 3A (aprobada por Vale el 29 nov 2026, Ley 21.719: derecho de oposición).
 // Las plantillas de WhatsApp de 1B y 3A pasaron a _v2 por este cambio.
 export const SALIDA = 'Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.';
+
+// Reglas de pago y reagendar del aviso 4P (Vale, 12 dic 2026): el sábado es día hábil; domingo y feriados no.
+export const REGLAS_PAGO_4P = 'Las sesiones se pueden reagendar hasta 24 horas antes. Si 24 horas antes de la sesión el pago no está confirmado, te escribiré para reagendar la hora; si ese momento cae en domingo o feriado, te escribo el día hábil anterior (de lunes a sábado).';
 
 const hola = (nombre: string) => (nombre ? `Hola ${nombre}` : 'Hola');
 
@@ -20,7 +23,7 @@ export function textoWhatsapp(paso: Paso, d: DatosTexto): string {
     case '2A': return `${hola(d.nombre)}, ¿cómo vas? Cuéntame qué días y horarios te acomodan para tu próxima sesión.`;
     case '3A': return `${hola(d.nombre)}, ¿cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos. Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.`;
     case '4A': return `${hola(d.nombre)}, ¿cómo estás? La sesión del ${d.fecha} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: ${d.enlace}`;
-    case '4P': return `${hola(d.nombre)}, ¿cómo estás? Te recuerdo que tu sesión del ${d.fecha} todavía aparece pendiente de pago. Puedes pagarla aquí: ${d.enlace} Las sesiones se pueden reagendar hasta 24 horas antes. Si a 24 horas de la sesión el pago no está confirmado, te escribiré para reagendar la hora, salvo que ese momento caiga en domingo o feriado. Si ya la pagaste, avísame y lo reviso.`;
+    case '4P': return `${hola(d.nombre)}, ¿cómo estás? Te recuerdo que tu sesión del ${d.fecha} todavía aparece pendiente de pago. Puedes pagarla aquí: ${d.enlace} ${REGLAS_PAGO_4P} Si ya la pagaste, avísame y lo reviso.`;
   }
 }
 
@@ -35,7 +38,7 @@ export function correoSeguimiento(paso: Paso, d: DatosTexto): { asunto: string; 
     case '2A': return { asunto: 'Tu próxima sesión', saludo, parrafos: ['¿Cómo vas? Cuéntame qué días y horarios te acomodan para tu próxima sesión.'] };
     case '3A': return { asunto: 'Quería saber de ti', saludo, parrafos: ['¿Cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos.', SALIDA] };
     case '4A': return { asunto: 'Sesión pendiente de pago', saludo, parrafos: [`¿Cómo estás? La sesión del ${d.fecha} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso.`, `Te dejo el enlace: ${d.enlace}`] };
-    case '4P': return { asunto: 'Recordatorio de pago de tu próxima sesión', saludo, parrafos: [`¿Cómo estás? Te recuerdo que tu sesión del ${d.fecha} todavía aparece pendiente de pago.`, `Puedes pagar con tarjeta por Flow o por transferencia subiendo el comprobante: ${d.enlace}`, 'Te cuento cómo funciona la agenda: las sesiones se pueden reagendar hasta 24 horas antes. Si a 24 horas de la sesión el pago no está confirmado, te escribiré para reagendar la hora, salvo que ese momento caiga en domingo o feriado.', 'Si ya la pagaste, avísame y lo reviso.'] };
+    case '4P': return { asunto: 'Recordatorio de pago de tu próxima sesión', saludo, parrafos: [`¿Cómo estás? Te recuerdo que tu sesión del ${d.fecha} todavía aparece pendiente de pago.`, `Puedes pagar con tarjeta por Flow o por transferencia subiendo el comprobante: ${d.enlace}`, `Te cuento cómo funciona la agenda: ${REGLAS_PAGO_4P.charAt(0).toLowerCase()}${REGLAS_PAGO_4P.slice(1)}`, 'Si ya la pagaste, avísame y lo reviso.'] };
   }
 }
 
@@ -67,7 +70,7 @@ export const PLANTILLAS: PlantillaSeguimiento[] = [
   { paso: '3A', nombre: 'seguimiento_retomar_3a_v2', categoria: 'MARKETING', cuerpo: 'Hola {{1}}, ¿cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos. Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.', ejemplo: ['Camila'] },
   { paso: '4A', nombre: 'seguimiento_pago_pendiente_4a', categoria: 'UTILITY', cuerpo: 'Hola {{1}}, ¿cómo estás? La sesión del {{2}} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: {{3}}\n\nValentina Orellana, Psicóloga', ejemplo: ['Camila', 'martes 17 de noviembre', 'https://www.valentinaorellana.cl/pagar/ejemplo'] },
   // 4P (12 dic 2026): plantilla nueva, hay que enviarla a aprobación de Meta antes de que se use por WhatsApp.
-  { paso: '4P', nombre: 'seguimiento_pago_antes_4p', categoria: 'UTILITY', cuerpo: 'Hola {{1}}, ¿cómo estás? Te recuerdo que tu sesión del {{2}} todavía aparece pendiente de pago. Puedes pagarla aquí: {{3}} Las sesiones se pueden reagendar hasta 24 horas antes. Si a 24 horas de la sesión el pago no está confirmado, te escribiré para reagendar la hora, salvo que ese momento caiga en domingo o feriado. Si ya la pagaste, avísame y lo reviso.\n\nValentina Orellana, Psicóloga', ejemplo: ['Camila', 'martes 17 de noviembre a las 19:00', 'https://www.valentinaorellana.cl/pagar/ejemplo'] },
+  { paso: '4P', nombre: 'seguimiento_pago_antes_4p', categoria: 'UTILITY', cuerpo: 'Hola {{1}}, ¿cómo estás? Te recuerdo que tu sesión del {{2}} todavía aparece pendiente de pago. Puedes pagarla aquí: {{3}} Las sesiones se pueden reagendar hasta 24 horas antes. Si 24 horas antes de la sesión el pago no está confirmado, te escribiré para reagendar la hora; si ese momento cae en domingo o feriado, te escribo el día hábil anterior (de lunes a sábado). Si ya la pagaste, avísame y lo reviso.\n\nValentina Orellana, Psicóloga', ejemplo: ['Camila', 'martes 17 de noviembre a las 19:00', 'https://www.valentinaorellana.cl/pagar/ejemplo'] },
 ];
 
 export const plantillaDe = (paso: Paso) => PLANTILLAS.find((p) => p.paso === paso)!;

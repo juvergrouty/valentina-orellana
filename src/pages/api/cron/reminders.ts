@@ -7,6 +7,8 @@ import { sendWhatsappText, sendWhatsappTemplate } from '../../../lib/whatsapp';
 import { nowCL, hoursUntilSessionCL } from '../../../lib/dateUtils';
 import { reservarEnvioUnico, terminarEnvioUnico } from '../../../lib/tareasEnvio';
 import { limpiarEnlacePropioDelEvento } from '../../../lib/syncCalendar';
+import { diaRecordatorioCorreo } from '../../../lib/recordatorioDia';
+import { listaFeriados, FERIADOS_CONFIRMADOS } from '../../../lib/feriados';
 
 export const prerender = false;
 
@@ -18,6 +20,8 @@ const WA_WINDOW_HOURS = 4; // fijo, tal como se describe en el panel "Agendar ho
 // - Correo: el DÍA ANTERIOR, a la misma hora de la sesión (24 h antes), pero
 //   siempre entre las 8:00 y las 21:00 ("Tu sesión es mañana"). Si esa hora ya
 //   pasó (agendó tarde), sale apenas se pueda, nunca después de las 21:00.
+//   Si el día anterior es domingo o feriado, sale el día hábil anterior, a la
+//   misma hora (Vale, 12 dic 2026: el sábado es hábil). Ver recordatorioDia.ts.
 // - WhatsApp: el MISMO DÍA, 4 h antes; si eso cae antes de las 7:00, sale a las
 //   7:00, siempre que quede al menos 1 h antes de la sesión. Si ni eso alcanza
 //   (sesiones antes de las 8:00), sale la NOCHE ANTERIOR a las 21:00. El día va
@@ -61,7 +65,10 @@ export const GET: APIRoute = async ({ request }) => {
   const now      = Date.now();
   // "hoy"/"mañana" en la fecha calendario de Chile (no UTC — ver src/lib/dateUtils.ts)
   const today    = nowCL(new Date(now)).toISOString().slice(0, 10);
-  const tomorrow = nowCL(new Date(now + 2 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
+  // Hasta 6 días adelante: un fin de semana largo adelanta el recordatorio por correo varios días.
+  const tomorrow = nowCL(new Date(now + 6 * 24 * 60 * 60 * 1000)).toISOString().slice(0, 10);
+  let feriados: Set<string>;
+  try { feriados = new Set((await listaFeriados()).map((f) => f.fecha)); } catch { feriados = new Set(FERIADOS_CONFIRMADOS.map((f) => f.fecha)); }
   // Mañana (día siguiente exacto) y la hora actual de Chile en minutos.
   const [ty, tm, td] = today.split('-').map(Number);
   const manana   = new Date(Date.UTC(ty, tm - 1, td + 1)).toISOString().slice(0, 10);
@@ -124,8 +131,9 @@ export const GET: APIRoute = async ({ request }) => {
       if (!b.patient_email) { skipped++; break doEmail; }
       if (b.reminder_email_enabled === false) { skipped++; break doEmail; }
       if (liveNotes.includes(MARKER)) { skipped++; break doEmail; }
-      // Solo el día anterior, desde la hora de la sesión (acotada a 8:00–21:00) hasta las 21:00.
-      if (b.session_date !== manana) { skipped++; break doEmail; }
+      // Solo el día anterior (o el día hábil anterior si ese es domingo o feriado), desde la hora de
+      // la sesión (acotada a 8:00–21:00) hasta las 21:00.
+      if (today !== diaRecordatorioCorreo(b.session_date, feriados)) { skipped++; break doEmail; }
       const objetivoCorreo = Math.min(Math.max(minutosDe(time), CORREO_DESDE), CORREO_HASTA);
       // Hasta las 21:50: si la tarea automática falla un rato, el recordatorio igual alcanza a salir (28 oct 2026).
       if (ahoraMin < objetivoCorreo || ahoraMin > CORREO_HASTA + 50) { skipped++; break doEmail; }

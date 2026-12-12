@@ -18,7 +18,7 @@ import { getValidAccessToken } from '../syncCalendar';
 import { pacienteDeTitulo } from '../boxCala';
 import { esCobrable } from '../debt';
 import { getWhatsappConfig, sendWhatsappText, sendWhatsappTemplate, estadoPlantillas } from '../whatsapp';
-import { sendSeguimientoEmail, sendResumenSeguimientos, ADMIN_EMAIL_FALLBACK, type LineaResumen } from '../email';
+import { sendSeguimientoEmail, sendRecordatorioPagoEmail, sendResumenSeguimientos, ADMIN_EMAIL_FALLBACK, type LineaResumen } from '../email';
 import {
   pasoConsulta, pasoPaciente, cobroPendienteVencido, pagoPendienteProximo, elegirCanal, enviadosRecientes, sePuedeReintentar, envioTrabado,
   enHorarioDeEnvio, fechaEnPalabras, primerNombre, mismoTelefono, normalizarCorreo, normalizarTelefono, diasEntre,
@@ -273,7 +273,7 @@ export async function planSeguimientos(ahora = Date.now()): Promise<Plan> {
     plan.pacientes.push({ patientId: f.id, nombre: f.name ?? b.patient_name, detalle: `Sesión del ${fechaEnPalabras(b.session_date)} sin pagar (aviso previo)`, noEscribir: false });
     plan.candidatos.push({
       clave, paso: '4P', referencia: b.id, nombre: f.name ?? b.patient_name, email: f.email, telefono: tel, ultimoEntrante: null,
-      datos: { nombre: primerNombre(f.name ?? b.patient_name), fecha: `${fechaEnPalabras(b.session_date)}${hora}`, enlace: `${SITIO}/pagar/${f.id}` },
+      datos: { nombre: primerNombre(f.name ?? b.patient_name), fecha: `${fechaEnPalabras(b.session_date)}${hora}`, enlace: `${SITIO}/pagar/${f.id}`, monto: b.amount ?? undefined },
       agrupadas: resto.map((x) => x.id),
     });
   }
@@ -352,6 +352,8 @@ async function cerrarPaso(id: number, ok: boolean, motivo?: string) {
 }
 
 async function enviar(c: Candidato, canal: Canal): Promise<{ sent: boolean; reason?: string }> {
+  // 4P va con el formato de los correos de pago del sitio (logo, botón Pagar mi sesión, cierre de siempre).
+  if (canal === 'correo' && c.paso === '4P') return sendRecordatorioPagoEmail(normalizarCorreo(c.email)!, { nombre: c.datos.nombre, fecha: c.datos.fecha ?? '', enlace: c.datos.enlace ?? '', monto: c.datos.monto }, { idempotencyKey: `seguimiento:${c.clave}:${c.paso}:${c.referencia}` });
   if (canal === 'correo') return sendSeguimientoEmail(c.paso, normalizarCorreo(c.email)!, c.datos, { idempotencyKey: `seguimiento:${c.clave}:${c.paso}:${c.referencia}` });
   if (canal === 'whatsapp_texto') return sendWhatsappText(c.telefono!, textoWhatsapp(c.paso, c.datos));
   return sendWhatsappTemplate(c.telefono!, plantillaDe(c.paso).nombre, IDIOMA_PLANTILLAS, variablesPlantilla(c.paso, c.datos));
