@@ -159,13 +159,13 @@ test('4A: sin pagar, 2 a 7 días después, sin Sin costo, transferencias ni pago
   assert.equal(cobroPendienteVencido({ ...b, session_date: '2099-12-31' }, '2026-11-18', true), false);
 });
 
-test('4P: sin pagar, desde 2 días antes de la sesión (o el día anterior), nunca recién agendada', () => {
+test('4P: sin pagar, desde 3 días antes (o 2 si ese día no se pudo), nunca recién agendada', () => {
   const ahora = Date.parse('2026-12-12T15:00:00Z');
-  const b = { session_date: '2026-12-14', status: 'pending_payment', amount: 65000, paid_at: null, notes: '', created_at: '2026-12-10T21:51:16Z' };
-  assert.equal(pagoPendienteProximo(b, '2026-12-11', true, ahora), false); // 3 días antes: todavía no
-  assert.equal(pagoPendienteProximo(b, '2026-12-12', true, ahora), true);  // 2 días antes
-  assert.equal(pagoPendienteProximo(b, '2026-12-13', true, ahora), true);  // día anterior (si el domingo no se pudo)
-  assert.equal(pagoPendienteProximo(b, '2026-12-14', true, ahora), false); // el mismo día no
+  const b = { session_date: '2026-12-15', status: 'pending_payment', amount: 65000, paid_at: null, notes: '', created_at: '2026-12-10T21:51:16Z' };
+  assert.equal(pagoPendienteProximo(b, '2026-12-11', true, ahora), false); // 4 días antes: todavía no
+  assert.equal(pagoPendienteProximo(b, '2026-12-12', true, ahora), true);  // 3 días antes
+  assert.equal(pagoPendienteProximo(b, '2026-12-13', true, ahora), true);  // 2 días antes (si el día 3 no se pudo)
+  assert.equal(pagoPendienteProximo(b, '2026-12-14', true, ahora), false); // el día anterior ya no
   assert.equal(pagoPendienteProximo(b, '2026-12-12', false, ahora), false); // no cobrable
   assert.equal(pagoPendienteProximo({ ...b, paid_at: '2026-12-11T12:00:00Z' }, '2026-12-12', true, ahora), false);
   assert.equal(pagoPendienteProximo({ ...b, notes: 'TransferenciaPorRevisar 2026-12-11' }, '2026-12-12', true, ahora), false);
@@ -176,7 +176,7 @@ test('4P: sin pagar, desde 2 días antes de la sesión (o el día anterior), nun
 
 test('4P: texto y plantilla; no cuenta para el tope', () => {
   const d = { nombre: 'Ana', fecha: 'lunes 14 de diciembre a las 19:00', enlace: 'https://x.cl/pagar/1' };
-  assert.match(textoWhatsapp('4P', d), /^Hola Ana, ¿cómo estás\? Te recuerdo que tu sesión del lunes 14 de diciembre a las 19:00 me aparece pendiente de pago\./);
+  assert.match(textoWhatsapp('4P', d), /^Hola Ana, ¿cómo estás\? Te recuerdo que tu sesión del lunes 14 de diciembre a las 19:00 todavía aparece pendiente de pago\./);
   assert.match(correoTextoPlano('4P', d), /https:\/\/x\.cl\/pagar\/1/);
   assert.deepEqual(variablesPlantilla('4P', d), ['Ana', 'lunes 14 de diciembre a las 19:00', 'https://x.cl/pagar/1']);
   const ahora = Date.parse('2026-12-12T15:00:00Z');

@@ -24,7 +24,7 @@ export const INTERVALO_POR_DEFECTO = 7;
 export const DIAS_PAUSA = 30;        // 3A: 30 días o más desde la última sesión
 export const DIAS_COBRO = 2;         // 4A: 2 días después de la sesión
 export const DIAS_COBRO_MAX = 7;     // 4A: no se manda por sesiones más antiguas (evita una ola al activarlo)
-export const DIAS_ANTES_PAGO = 2;    // 4P: 2 días antes de la sesión, si sigue sin pagar (Vale, 12 dic 2026)
+export const DIAS_ANTES_PAGO = 3;    // 4P: 3 días antes de la sesión, si sigue sin pagar (Vale, 12 dic 2026)
 // "Máximo 2 mensajes automáticos por persona en total": la secuencia 1 tiene justo 2 (1A y 1B). Para
 // pacientes (2A y 4A, que se repiten a lo largo de meses) el tope se cuenta en los últimos 30 días;
 // si fuera de por vida, después de dos meses una paciente nunca más recibiría el aviso de pago.
@@ -246,15 +246,16 @@ export function cobroPendienteVencido(b: ReservaCobro, hoy: string, cobrable: bo
   return dias >= DIAS_COBRO && dias <= DIAS_COBRO_MAX;
 }
 
-/** ¿Corresponde el aviso de pago ANTES de la sesión (4P)? Desde 2 días antes; si ese día no se
- *  puede enviar (domingo, feriado o fuera de horario), sale el primer momento hábil del día anterior.
+/** ¿Corresponde el aviso de pago ANTES de la sesión (4P)? Desde 3 días antes; si ese día no se
+ *  puede enviar (domingo, feriado o fuera de horario), sale el primer momento hábil del día siguiente
+ *  (2 días antes). Nunca a menos de 2 días: el plazo de pago es 24 horas antes de la sesión.
  *  No se manda si la hora se agendó hace menos de 24 horas: el link de pago acaba de salir. */
 export function pagoPendienteProximo(b: ReservaCobro, hoy: string, cobrable: boolean, ahora: number): boolean {
   if (!sinPagarCobrable(b, cobrable)) return false;
   const creada = ms(b.created_at ?? null);
   if (Number.isFinite(creada) && ahora - creada < DIA_MS) return false;
   const faltan = diasEntre(hoy, b.session_date);
-  return faltan >= 1 && faltan <= DIAS_ANTES_PAGO;
+  return faltan >= DIAS_ANTES_PAGO - 1 && faltan <= DIAS_ANTES_PAGO;
 }
 
 // ─── Canal, tope e idempotencia ─────────────────────────────────────────────
