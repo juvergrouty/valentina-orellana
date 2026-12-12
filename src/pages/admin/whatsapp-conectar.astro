@@ -2,6 +2,8 @@
 export const prerender = false;
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
+import { getWhatsappConfig } from '../../lib/whatsapp';
+import { PLANTILLA_RECORDATORIO, PLANTILLA_LINK_PAGO, textoFinal } from '../../lib/whatsappMensajes';
 
 const { data: rows } = await supabase.from('settings').select('key, value')
   .in('key', ['whatsapp_access_token', 'whatsapp_waba_id', 'whatsapp_phone_number_id', 'whatsapp_connected_at']);
@@ -11,6 +13,17 @@ const cfg: Record<string, string> = {};
 const connected = !!cfg['whatsapp_access_token'];
 const appId    = import.meta.env.PUBLIC_META_APP_ID ?? '';
 const configId = import.meta.env.PUBLIC_META_WHATSAPP_CONFIG_ID ?? '';
+
+// Plantillas (12 dic 2026): sirven igual si el número está conectado directo con Meta o por Kapso
+// (clave KAPSO_API_KEY en Vercel + ids del número en el panel del asistente). Los textos son los
+// aprobados por Vale en src/lib/whatsappMensajes.ts: el panel no deja escribir otro, para que lo
+// que se manda a Meta sea exactamente lo que recibe el paciente.
+const wa = await getWhatsappConfig().catch(() => null);
+const puedeEnviar = !!wa;
+const tieneWaba = !!wa?.wabaId;
+const via = wa?.via === 'kapso' ? 'Kapso' : 'Meta';
+const ejemploRecordatorio = textoFinal(PLANTILLA_RECORDATORIO.texto, PLANTILLA_RECORDATORIO.ejemplo);
+const ejemploPago = textoFinal(PLANTILLA_LINK_PAGO.texto, PLANTILLA_LINK_PAGO.ejemplo);
 ---
 
 <AdminLayout title="Conectar WhatsApp" current="/admin/whatsapp-conectar">
@@ -45,78 +58,57 @@ const configId = import.meta.env.PUBLIC_META_WHATSAPP_CONFIG_ID ?? '';
     <p id="wa-status" style="display:none;font-size:0.82rem;margin-top:1rem;padding:0.85rem;border-radius:6px;"></p>
   </div>
 
-  {connected && (
+  {!puedeEnviar && (
+    <div class="card" style="max-width:560px;margin:1.5rem auto 0;padding:1.5rem;font-size:0.85rem;color:var(--stone);line-height:1.6;">
+      Las plantillas de WhatsApp aparecen aquí cuando el sitio puede enviar: conectado directo con Meta,
+      o por Kapso (clave <code>KAPSO_API_KEY</code> en Vercel y los ids del número en
+      <a href="/admin/asistente">Asistente</a>).
+    </div>
+  )}
+
+  {puedeEnviar && (
     <div class="card" style="max-width:560px;margin:1.5rem auto 0;padding:2.5rem;">
-      <p class="label" style="margin-bottom:0.75rem;">Plantilla de recordatorio</p>
+      <p class="label" style="margin-bottom:0.75rem;">Plantilla de recordatorio (vía {via})</p>
       <h2 style="font-family:'Cormorant Garamond',serif;font-size:1.3rem;margin-bottom:1rem;">
-        Necesaria para el recordatorio automático por WhatsApp
+        Recordatorio el día anterior, 24 horas antes
       </h2>
-      <p style="font-size:0.85rem;color:var(--stone);line-height:1.6;margin-bottom:1.25rem;">
-        Meta exige una plantilla pre-aprobada para cualquier mensaje que el sitio le mande primero
-        al paciente (fuera de una conversación ya abierta). Elige un texto — pensados para no sonar
-        clínicos por si alguien más ve la notificación en el teléfono del paciente — y lo mando a
-        revisión. La aprobación suele tardar minutos a un día; mientras tanto queda "Pendiente".
+      <p style="font-size:0.85rem;color:var(--stone);line-height:1.6;margin-bottom:1rem;">
+        Sale el día anterior a la sesión, a la misma hora que la sesión (entre 8:00 y 21:00), igual
+        que el correo. Meta tiene que aprobar el texto antes; suele tardar minutos a un día.
+        Así lo verá el paciente:
       </p>
-      {!cfg['whatsapp_waba_id'] ? (
+      <p style="font-size:0.85rem;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:0.85rem;margin-bottom:1rem;">{ejemploRecordatorio}</p>
+      {!tieneWaba ? (
         <div style="background:#fef2f2;border:1px solid #fecaca;padding:0.85rem;border-radius:6px;font-size:0.82rem;color:#991b1b;">
-          Falta el ID de tu cuenta de WhatsApp Business (waba_id) — vuelve a conectar arriba para que quede guardado.
+          Falta el ID de tu cuenta de WhatsApp Business (WABA id). Pégalo en Asistente, junto al id del número.
         </div>
       ) : (
         <div style="display:flex;flex-direction:column;gap:0.85rem;">
-          <label class="tpl-opt" style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer;">
-            <input type="radio" name="tpl-choice" value="0" checked style="margin-top:3px;">
-            <span style="font-size:0.85rem;">Hola {'{{1}}'}, te recordamos tu hora {'{{2}}'}. Cualquier cambio, respóndenos por este medio (necesitamos al menos 24 horas de anticipación). — Ps. Valentina Orellana</span>
-          </label>
-          <label class="tpl-opt" style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer;">
-            <input type="radio" name="tpl-choice" value="1" style="margin-top:3px;">
-            <span style="font-size:0.85rem;">Hola {'{{1}}'}, te recordamos tu sesión {'{{2}}'}. Cualquier cambio, respóndenos por este medio; necesitamos al menos 24 horas de anticipación para reagendar. — Ps. Valentina Orellana</span>
-          </label>
-          <label class="tpl-opt" style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer;">
-            <input type="radio" name="tpl-choice" value="2" style="margin-top:3px;">
-            <span style="font-size:0.85rem;">Hola {'{{1}}'}, este es un recordatorio de tu hora {'{{2}}'}. Si necesitas reagendar o cancelar, respóndenos por este medio (con al menos 24 horas de anticipación). — Ps. Valentina Orellana</span>
-          </label>
-          <label class="tpl-opt" style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer;">
-            <input type="radio" name="tpl-choice" value="custom" style="margin-top:3px;">
-            <span style="font-size:0.85rem;">Otro texto (usa {'{{1}}'} para el nombre y {'{{2}}'} para el día y la hora, por ejemplo "de hoy a las 16:00 hrs"):</span>
-          </label>
-          <textarea id="tpl-custom" rows="2" placeholder="Escribe tu propio texto con {{1}} y {{2}}…" style="font-size:0.85rem;padding:0.6rem;border:1px solid var(--dust);border-radius:6px;resize:vertical;"></textarea>
-
-          <button id="btn-create-tpl" class="btn btn-dark" style="margin-top:0.5rem;">Enviar plantilla a revisión</button>
+          <button id="btn-create-tpl" class="btn btn-dark">Enviar este texto a revisión de Meta</button>
           <p id="tpl-status" style="display:none;font-size:0.82rem;padding:0.85rem;border-radius:6px;"></p>
         </div>
       )}
     </div>
   )}
 
-  {connected && (
+  {puedeEnviar && (
     <div class="card" style="max-width:560px;margin:1.5rem auto 0;padding:2.5rem;">
-      <p class="label" style="margin-bottom:0.75rem;">Plantilla de link de pago</p>
+      <p class="label" style="margin-bottom:0.75rem;">Plantilla de link de pago (vía {via})</p>
       <h2 style="font-family:'Cormorant Garamond',serif;font-size:1.3rem;margin-bottom:1rem;">
-        Se envía sola cuando agendas con "Enviar link de pago"
+        Se envía sola apenas agendas con "Enviar link de pago"
       </h2>
-      <p style="font-size:0.85rem;color:var(--stone);line-height:1.6;margin-bottom:1.25rem;">
-        Misma lógica que el recordatorio: Meta exige una plantilla pre-aprobada. Esta se usa cuando
-        agendas a un paciente desde Agenda con la opción "Enviar link de pago" — se manda el mismo
-        link que hoy va por correo, pero por WhatsApp además. El servicio, la modalidad, el valor y el
-        link cambian solos según la reserva; no hace falta una plantilla distinta por servicio.
+      <p style="font-size:0.85rem;color:var(--stone);line-height:1.6;margin-bottom:1rem;">
+        Es el mismo link que hoy va por correo. La fecha, el tipo de sesión, el valor y el link cambian
+        solos según la reserva. Empieza a salir cuando Meta apruebe el texto. Así lo verá el paciente:
       </p>
-      {!cfg['whatsapp_waba_id'] ? (
+      <p style="font-size:0.85rem;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:0.85rem;margin-bottom:1rem;">{ejemploPago}</p>
+      {!tieneWaba ? (
         <div style="background:#fef2f2;border:1px solid #fecaca;padding:0.85rem;border-radius:6px;font-size:0.82rem;color:#991b1b;">
-          Falta el ID de tu cuenta de WhatsApp Business (waba_id) — vuelve a conectar arriba para que quede guardado.
+          Falta el ID de tu cuenta de WhatsApp Business (WABA id). Pégalo en Asistente, junto al id del número.
         </div>
       ) : (
         <div style="display:flex;flex-direction:column;gap:0.85rem;">
-          <label class="tpl-opt" style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer;">
-            <input type="radio" name="tpl-pay-choice" value="0" checked style="margin-top:3px;">
-            <span style="font-size:0.85rem;">Hola {'{{1}}'}, aquí tienes tu link de pago para completar la reserva de tu {'{{2}}'} el {'{{3}}'}. Modalidad: {'{{4}}'}. Valor: {'{{5}}'}. En cuanto se registre el pago, tu hora queda confirmada automáticamente. Link de pago: {'{{6}}'} ¡Gracias! — Ps. Valentina Orellana</span>
-          </label>
-          <label class="tpl-opt" style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer;">
-            <input type="radio" name="tpl-pay-choice" value="custom" style="margin-top:3px;">
-            <span style="font-size:0.85rem;">Otro texto (usa {'{{1}}'} nombre, {'{{2}}'} servicio, {'{{3}}'} fecha/hora, {'{{4}}'} modalidad, {'{{5}}'} valor, {'{{6}}'} link):</span>
-          </label>
-          <textarea id="tpl-pay-custom" rows="3" placeholder="Escribe tu propio texto con {{1}}…{{6}}…" style="font-size:0.85rem;padding:0.6rem;border:1px solid var(--dust);border-radius:6px;resize:vertical;"></textarea>
-
-          <button id="btn-create-tpl-pay" class="btn btn-dark" style="margin-top:0.5rem;">Enviar plantilla a revisión</button>
+          <button id="btn-create-tpl-pay" class="btn btn-dark">Enviar este texto a revisión de Meta</button>
           <p id="tpl-pay-status" style="display:none;font-size:0.82rem;padding:0.85rem;border-radius:6px;"></p>
         </div>
       )}
@@ -125,7 +117,7 @@ const configId = import.meta.env.PUBLIC_META_WHATSAPP_CONFIG_ID ?? '';
 
 </AdminLayout>
 
-<script define:vars={{ appId, configId }}>
+<script define:vars={{ appId, configId, plantillaRecordatorio: PLANTILLA_RECORDATORIO, plantillaPago: PLANTILLA_LINK_PAGO }}>
   window.fbAsyncInit = function () {
     FB.init({ appId, autoLogAppEvents: true, xfbml: true, version: 'v21.0' });
   };
@@ -219,14 +211,7 @@ const configId = import.meta.env.PUBLIC_META_WHATSAPP_CONFIG_ID ?? '';
   document.getElementById('btn-connect')?.addEventListener('click', launchSignup);
   document.getElementById('btn-reconnect')?.addEventListener('click', launchSignup);
 
-  // ── Crear plantilla de recordatorio ───────────────────────────────────────
-  const TPL_TEXTS = [
-    'Hola {{1}}, te recordamos tu hora {{2}}. Cualquier cambio, respóndenos por este medio (necesitamos al menos 24 horas de anticipación). — Ps. Valentina Orellana',
-    'Hola {{1}}, te recordamos tu sesión {{2}}. Cualquier cambio, respóndenos por este medio; necesitamos al menos 24 horas de anticipación para reagendar. — Ps. Valentina Orellana',
-    'Hola {{1}}, este es un recordatorio de tu hora {{2}}. Si necesitas reagendar o cancelar, respóndenos por este medio (con al menos 24 horas de anticipación). — Ps. Valentina Orellana',
-  ];
-
-  const TPL_PAY_TEXT = 'Hola {{1}}, aquí tienes tu link de pago para completar la reserva de tu {{2}} el {{3}}. Modalidad: {{4}}. Valor: {{5}}. En cuanto se registre el pago, tu hora queda confirmada automáticamente. Link de pago: {{6}} ¡Gracias! — Ps. Valentina Orellana';
+  // ── Crear plantillas (textos aprobados por Vale, src/lib/whatsappMensajes.ts) ──
 
   function makeStatusFn(elId) {
     return (msg, ok) => {
@@ -272,25 +257,10 @@ const configId = import.meta.env.PUBLIC_META_WHATSAPP_CONFIG_ID ?? '';
   }
 
   document.getElementById('btn-create-tpl')?.addEventListener('click', () => {
-    const choice = document.querySelector('input[name="tpl-choice"]:checked')?.value;
-    const bodyText = choice === 'custom'
-      ? (document.getElementById('tpl-custom')?.value ?? '').trim()
-      : TPL_TEXTS[Number(choice)];
-    submitTemplate({ kind: 'reminder', name: 'recordatorio_sesion', bodyText, sampleValues: ['María', 'de hoy a las 16:00 hrs'], minVars: 2, showFn: showTplStatus });
+    submitTemplate({ kind: 'reminder', name: plantillaRecordatorio.nombre, bodyText: plantillaRecordatorio.texto, sampleValues: plantillaRecordatorio.ejemplo, minVars: plantillaRecordatorio.ejemplo.length, showFn: showTplStatus });
   });
 
   document.getElementById('btn-create-tpl-pay')?.addEventListener('click', () => {
-    const choice = document.querySelector('input[name="tpl-pay-choice"]:checked')?.value;
-    const bodyText = choice === 'custom'
-      ? (document.getElementById('tpl-pay-custom')?.value ?? '').trim()
-      : TPL_PAY_TEXT;
-    submitTemplate({
-      kind: 'payment',
-      name: 'link_pago_reserva',
-      bodyText,
-      sampleValues: ['María', 'Sesión Individual Online', 'martes 16 de septiembre a las 16:00', 'Online (por videollamada)', '$60.000', 'https://www.flow.cl/app/web/pay.php?token=abc123'],
-      minVars: 6,
-      showFn: showTplPayStatus,
-    });
+    submitTemplate({ kind: 'payment', name: plantillaPago.nombre, bodyText: plantillaPago.texto, sampleValues: plantillaPago.ejemplo, minVars: plantillaPago.ejemplo.length, showFn: showTplPayStatus });
   });
 </script>

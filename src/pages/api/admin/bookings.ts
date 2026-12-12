@@ -14,6 +14,7 @@ import { createPaymentOrder, FLOW_URLS } from '../../../lib/flow';
 import { quitarLineasNotas, agregarLineaNotas, cambiarNotas, MARCA_PROGRAMADA } from '../../../lib/apigateway';
 import { upsertPatientFromBooking, sendStepsOnFirstPayment } from '../../../lib/patients';
 import { sendWhatsappTemplate } from '../../../lib/whatsapp';
+import { variablesLinkPago } from '../../../lib/whatsappMensajes';
 import { logWarn, logInfo, logError } from '../../../lib/logger';
 import { encolarTareas, encolarYEjecutar, pagoDelPanel } from '../../../lib/tareasEnvio';
 import { normalizarHora, debeEmitirBoleta, avisoBoletaPanel } from '../../../lib/horaLibre';
@@ -1073,20 +1074,17 @@ export const POST: APIRoute = async ({ request, redirect }) => {
             (tplRows ?? []).forEach((r: { key: string; value: string }) => { tplCfg[r.key] = r.value; });
             const templateName = tplCfg['whatsapp_payment_template_name'];
             if (templateName) {
-              const { data: addrRow } = await supabase.from('settings').select('value').eq('key', 'clinic_address').maybeSingle();
-              const isOnline = sessionType.includes('online');
-              const modalidad = isOnline ? 'Online (por videollamada)' : (addrRow?.value?.trim() || 'Presencial en consulta');
-              const fechaHora = `${primeraFecha || session_date} a las ${session_time}`;
-              // La plantilla de Meta es fija (una sola línea por dato): si el
-              // total incluye otras sesiones, se dice ahí mismo (8 oct 2026).
-              const valorTxt  = totalAPagar > totalCobrado
-                ? `$${totalAPagar.toLocaleString('es-CL')} (incluye otras sesiones pendientes de pago)`
-                : `$${totalCobrado.toLocaleString('es-CL')}`;
+              // Variables de la plantilla aprobada por Vale (12 dic 2026, src/lib/whatsappMensajes.ts):
+              // nombre, fecha y hora en palabras, tipo de sesión, valor y link. Si el total incluye
+              // otras sesiones, se dice en el valor (8 oct 2026).
               const res = await sendWhatsappTemplate(
                 finalPhone,
                 templateName,
                 tplCfg['whatsapp_payment_template_lang'] || 'es',
-                [finalName.split(' ')[0] || 'hola', svc.name, fechaHora, modalidad, valorTxt, paymentUrl],
+                variablesLinkPago({
+                  nombre: finalName, fecha: primeraFecha || session_date, hora: session_time, sessionType,
+                  valor: totalCobrado, totalAPagar, link: paymentUrl,
+                }),
               );
               waSent = res.sent;
               if (!res.sent) console.error('[create-admin] payment-link whatsapp:', res.reason);

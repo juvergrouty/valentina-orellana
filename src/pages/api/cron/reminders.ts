@@ -2,7 +2,8 @@ import type { APIRoute } from 'astro';
 import { cronAutorizado } from '../../../lib/cronAuth';
 import { agregarLineaNotas } from '../../../lib/apigateway';
 import { supabase } from '../../../lib/supabase';
-import { sendReminderEmail, emailTypeEnabled, deDiaRelativo } from '../../../lib/email';
+import { sendReminderEmail, emailTypeEnabled } from '../../../lib/email';
+import { variablesRecordatorio, textoFinal, tocaRecordatorioDiaAnterior, PLANTILLA_RECORDATORIO } from '../../../lib/whatsappMensajes';
 import { sendWhatsappText, sendWhatsappTemplate } from '../../../lib/whatsapp';
 import { nowCL, hoursUntilSessionCL } from '../../../lib/dateUtils';
 import { reservarEnvioUnico, terminarEnvioUnico } from '../../../lib/tareasEnvio';
@@ -12,18 +13,17 @@ export const prerender = false;
 
 const MARKER = 'RecordatorioEnviado';
 const WA_MARKER = 'RecordatorioWhatsAppEnviado';
-const WA_WINDOW_HOURS = 4; // fijo, tal como se describe en el panel "Agendar hora"
+// Interruptor general del recordatorio por WhatsApp (12 dic 2026): 'true' = a todas las sesiones con
+// teléfono, no solo a las que tenían marcada la casilla al agendar. Parte apagado.
+const CLAVE_WA_TODAS = 'whatsapp_recordatorio_automatico';
 
-// Horarios de envío (Valentina, 8 oct 2026), hora de Chile:
-// - Correo: el DÍA ANTERIOR, a la misma hora de la sesión (24 h antes), pero
+// Horarios de envío, hora de Chile:
+// - Correo (8 oct 2026): el DÍA ANTERIOR, a la misma hora de la sesión (24 h antes), pero
 //   siempre entre las 8:00 y las 21:00 ("Tu sesión es mañana"). Si esa hora ya
 //   pasó (agendó tarde), sale apenas se pueda, nunca después de las 21:00.
-// - WhatsApp: el MISMO DÍA, 4 h antes; si eso cae antes de las 7:00, sale a las
-//   7:00, siempre que quede al menos 1 h antes de la sesión. Si ni eso alcanza
-//   (sesiones antes de las 8:00), sale la NOCHE ANTERIOR a las 21:00. El día va
-//   como variable ("de hoy a las…" / "de mañana a las…"), así el texto calza.
+// - WhatsApp (12 dic 2026, pedido de Vale: 24 h antes, ya no 4 h): igual que el correo,
+//   ver tocaRecordatorioDiaAnterior en src/lib/whatsappMensajes.ts.
 const CORREO_DESDE = 8 * 60, CORREO_HASTA = 21 * 60;
-const WA_DESDE = 7 * 60, WA_NOCHE_ANTERIOR = 21 * 60;
 const minutosDe = (t: string) => { const [h, m] = t.slice(0, 5).split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 
 function json(data: unknown, status = 200) {
@@ -52,11 +52,13 @@ export const GET: APIRoute = async ({ request }) => {
   // igual con texto libre — solo funciona si el paciente le escribió a este
   // número en las últimas 24h, así que casi nunca en este caso de uso.
   const { data: tplRows } = await supabase.from('settings').select('key, value')
-    .in('key', ['whatsapp_reminder_template_name', 'whatsapp_reminder_template_lang']);
+    .in('key', ['whatsapp_reminder_template_name', 'whatsapp_reminder_template_lang', CLAVE_WA_TODAS, 'clinic_address']);
   const tplCfg: Record<string, string> = {};
   (tplRows ?? []).forEach((r: { key: string; value: string }) => { tplCfg[r.key] = r.value; });
   const templateName = tplCfg['whatsapp_reminder_template_name'];
   const templateLang  = tplCfg['whatsapp_reminder_template_lang'] || 'es';
+  const waTodas = tplCfg[CLAVE_WA_TODAS] === 'true';
+  const direccion = tplCfg['clinic_address'] ?? null;
 
   const now      = Date.now();
   // "hoy"/"mañana" en la fecha calendario de Chile (no UTC — ver src/lib/dateUtils.ts)
@@ -165,35 +167,26 @@ export const GET: APIRoute = async ({ request }) => {
       }
     }
 
-    // ── Recordatorio por WhatsApp (ventana fija de 4h, opt-in) ───────────────
-    // No falla si WhatsApp no está conectado — sendWhatsappText devuelve
-    // sent:false con el motivo, y acá simplemente se cuenta como "failed" sin
-    // reintentar en el próximo ciclo (para no bombardear el log cada 5 min).
+    // ── Recordatorio por WhatsApp (el día anterior, 24 h antes) ──────────────
+    // A todas las sesiones con teléfono si el interruptor general está encendido; si no, solo a las
+    // que tienen marcada la casilla al agendar. No falla si WhatsApp no está conectado:
+    // sendWhatsapp* devuelve sent:false con el motivo y se reintenta hasta cerrar la ventana.
     doWhatsapp: {
-      if (b.whatsapp_reminder_enabled !== true) { waSkipped++; break doWhatsapp; }
+      if (!waTodas && b.whatsapp_reminder_enabled !== true) { waSkipped++; break doWhatsapp; }
       if (!b.patient_phone) { waSkipped++; break doWhatsapp; }
       if (liveNotes.includes(WA_MARKER)) { waSkipped++; break doWhatsapp; }
       if (isNaN(hoursUntil) || hoursUntil <= 0) { waSkipped++; break doWhatsapp; }
-      const objetivoWa = Math.max(minutosDe(time) - WA_WINDOW_HOURS * 60, WA_DESDE);
-      const nocheAnterior = objetivoWa > minutosDe(time) - 60; // ni 1 h antes alcanza desde las 7:00
-      if (nocheAnterior) {
-        // Sesión muy temprano: la noche anterior a las 21:00 ("de mañana a las…").
-        if (b.session_date !== manana || ahoraMin < WA_NOCHE_ANTERIOR || ahoraMin > WA_NOCHE_ANTERIOR + 50) { waSkipped++; break doWhatsapp; }
-      } else {
-        // Mismo día: 4 h antes, nunca antes de las 7:00.
-        if (b.session_date !== today || ahoraMin < objetivoWa) { waSkipped++; break doWhatsapp; }
-      }
+      if (!tocaRecordatorioDiaAnterior({ sesionFecha: b.session_date, sesionHora: time, manana, ahoraMin })) { waSkipped++; break doWhatsapp; }
 
-      const tareaWa = `recordatorio-whatsapp-${b.session_date}-${time.replace(':', '')}`;
-      // Hasta 60 intentos (≈5 h, toda la ventana del recordatorio): si WhatsApp se
-      // conecta o Meta aprueba la plantilla durante el día, igual alcanza a salir.
+      const tareaWa = `recordatorio-whatsapp-24h-${b.session_date}-${time.replace(':', '')}`;
+      // Hasta 60 intentos (≈5 h): si WhatsApp se conecta o Meta aprueba la plantilla
+      // durante la tarde, igual alcanza a salir.
       if (!(await reservarEnvioUnico(b.id, tareaWa, 60))) { waSkipped++; break doWhatsapp; }
 
-      const firstName = (b.patient_name ?? '').split(' ')[0] || 'hola';
-
+      const vars = variablesRecordatorio({ nombre: b.patient_name, fecha: b.session_date, hora: time, sessionType: b.session_type, direccion });
       const res = templateName
-        ? await sendWhatsappTemplate(b.patient_phone, templateName, templateLang, [firstName, `${deDiaRelativo(b.session_date)} a las ${time} hrs`])
-        : await sendWhatsappText(b.patient_phone, `Hola ${firstName}, te recuerdo tu hora ${deDiaRelativo(b.session_date)} a las ${time} hrs. — Ps. Valentina Orellana`);
+        ? await sendWhatsappTemplate(b.patient_phone, templateName, templateLang, vars)
+        : await sendWhatsappText(b.patient_phone, textoFinal(PLANTILLA_RECORDATORIO.texto, vars));
       await terminarEnvioUnico(b.id, tareaWa, res.sent, res.reason);
       if (res.sent) {
         waSent++;
@@ -212,7 +205,7 @@ export const GET: APIRoute = async ({ request }) => {
   return json({
     ok: true,
     email: { sent, failed, skipped, windowHours },
-    whatsapp: { sent: waSent, failed: waFailed, skipped: waSkipped, windowHours: WA_WINDOW_HOURS },
+    whatsapp: { sent: waSent, failed: waFailed, skipped: waSkipped, windowHours: 24 },
   });
 };
 
