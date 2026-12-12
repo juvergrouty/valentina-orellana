@@ -54,8 +54,10 @@ const btn = (accion: string, id: string | number, texto: string, clase: string) 
 
     {plan?.listo && (
       <div class="mb-6 p-4 border rounded bg-white flex flex-wrap items-center gap-3">
-        <span class={`font-semibold ${plan.activo ? 'text-green-700' : 'text-gray-700'}`}>{plan.activo ? 'Encendidos: los mensajes salen solos.' : 'Apagados: no sale ningún mensaje.'}</span>
-        <form method="POST" action="/api/admin/seguimientos">
+        <span class={`font-semibold ${plan.activo ? 'text-green-700' : 'text-gray-700'}`}>{plan.activo
+          ? 'Encendidos: los mensajes a ex pacientes esperan tu aprobación; el primer mensaje a consultas y el aviso de pago salen solos.'
+          : 'Apagados: no sale ningún seguimiento ni aparecen mensajes a ex pacientes para aprobar.'}</span>
+        <form method="POST" action="/api/admin/seguimientos" onsubmit={plan.activo ? "return confirm('¿Apagar los seguimientos? Dejan de aparecer los mensajes a ex pacientes para aprobar y dejan de salir el primer mensaje a consultas y el aviso de pago. Boletas, pasos a seguir y recordatorios siguen igual.')" : undefined}>
           <input type="hidden" name="accion" value={plan.activo ? 'desactivar' : 'activar'} />
           <input type="hidden" name="redirect" value={vuelta} />
           <button class={`px-4 py-2 rounded text-white ${plan.activo ? 'bg-gray-600' : 'bg-indigo-600'}`}>{plan.activo ? 'Apagar' : 'Encender'}</button>
