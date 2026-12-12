@@ -20,7 +20,7 @@ import { esCobrable } from '../debt';
 import { getWhatsappConfig, sendWhatsappText, sendWhatsappTemplate, estadoPlantillas } from '../whatsapp';
 import { sendSeguimientoEmail, sendResumenSeguimientos, ADMIN_EMAIL_FALLBACK, type LineaResumen } from '../email';
 import {
-  pasoConsulta, pasoPaciente, cobroPendienteVencido, elegirCanal, enviadosRecientes, sePuedeReintentar, envioTrabado,
+  pasoConsulta, pasoPaciente, cobroPendienteVencido, pagoPendienteProximo, elegirCanal, enviadosRecientes, sePuedeReintentar, envioTrabado,
   enHorarioDeEnvio, fechaEnPalabras, primerNombre, mismoTelefono, normalizarCorreo, normalizarTelefono, diasEntre,
   sumarDias, eventosDePersona, unirSesiones, segundoRequiereAprobacion, codigoDeAnuncio, reservaVigente, decisionSegundo, decisionConAprobacion, debeDescartar, MAX_INTENTOS, TOPE_MENSAJES,
   type Canal, type Consulta, type EventoCalendario, type SesionPaciente,
@@ -250,6 +250,34 @@ export async function planSeguimientos(ahora = Date.now()): Promise<Plan> {
     });
   }
 
+  // ── 4P: sesión próxima sin pagar (desde 2 días antes; Vale, 12 dic 2026) ──
+  // Mismo enlace /pagar/<ficha> que el 4A (cobra todo lo pendiente en vivo). Una vez por sesión; si la
+  // persona tiene dos próximas en la ventana, van en el mismo aviso.
+  const proximas = reservas.filter((b) => pagoPendienteProximo(b, hoy, esCobrable(b), ahora));
+  const gruposP = new Map<string, Reserva[]>();
+  for (const b of proximas) {
+    const c = normalizarCorreo(b.patient_email);
+    if (c) gruposP.set(c, [...(gruposP.get(c) ?? []), b]);
+  }
+  for (const [correo, lista] of gruposP) {
+    const f = fichas.find((x) => normalizarCorreo(x.email) === correo && x.active) ?? fichas.find((x) => normalizarCorreo(x.email) === correo);
+    if (!f || !f.active || bloqueada(f)) continue;
+    const tel = f.phone ?? lista[0].patient_phone;
+    if (enVuelta(correo, tel) || hoyEnviado('4A', correo, tel)) continue;
+    const clave = `paciente:${f.id}`;
+    const pendientes = lista.filter((b) => !yaTomado(clave, '4P', b.id)).sort((a, b) => `${a.session_date} ${a.session_time ?? ''}`.localeCompare(`${b.session_date} ${b.session_time ?? ''}`));
+    if (!pendientes.length) continue;
+    const [b, ...resto] = pendientes;
+    const hora = b.session_time ? ` a las ${b.session_time.slice(0, 5)}` : '';
+    yaEnEstaVuelta.push({ email: correo, tel });
+    plan.pacientes.push({ patientId: f.id, nombre: f.name ?? b.patient_name, detalle: `Sesión del ${fechaEnPalabras(b.session_date)} sin pagar (aviso previo)`, noEscribir: false });
+    plan.candidatos.push({
+      clave, paso: '4P', referencia: b.id, nombre: f.name ?? b.patient_name, email: f.email, telefono: tel, ultimoEntrante: null,
+      datos: { nombre: primerNombre(f.name ?? b.patient_name), fecha: `${fechaEnPalabras(b.session_date)}${hora}`, enlace: `${SITIO}/pagar/${f.id}` },
+      agrupadas: resto.map((x) => x.id),
+    });
+  }
+
   // ── Secuencias 2 y 3: pacientes activas ──
   for (const f of fichas) {
     const correo = normalizarCorreo(f.email);
@@ -391,7 +419,7 @@ export async function ejecutarSeguimientos(ahora = Date.now()): Promise<Resultad
     // El tope se cuenta con lo ya enviado + lo que sale en esta misma vuelta.
     const registro = [...plan.envios];
     for (const c of plan.candidatos) {
-      if (c.paso !== '3A' && enviadosRecientes(registro, normalizarTelefono(c.telefono), c.email, ahora) >= TOPE_MENSAJES) {
+      if (c.paso !== '3A' && c.paso !== '4P' && enviadosRecientes(registro, normalizarTelefono(c.telefono), c.email, ahora) >= TOPE_MENSAJES) {
         out.omitidos.push({ clave: c.clave, paso: c.paso, motivo: `Tope de ${TOPE_MENSAJES} mensajes automáticos` });
         continue;
       }
@@ -410,7 +438,7 @@ export async function ejecutarSeguimientos(ahora = Date.now()): Promise<Resultad
         if (c.paso === '1B' && c.personaId) await supabase.from('seguimiento_personas').update({ estado: 'no_siguio', actualizado_at: new Date().toISOString() }).eq('id', c.personaId);
         // Las otras sesiones sin pagar de la misma persona van en el mismo enlace: no se avisa de nuevo por cada una.
         for (const ref of c.agrupadas ?? []) {
-          await supabase.from('seguimiento_envios').insert({ clave: c.clave, paso: '4A', referencia: ref, estado: 'omitido', motivo: `Incluida en el aviso del ${todayCL(new Date(ahora))}`, nombre: c.nombre.slice(0, 120) });
+          await supabase.from('seguimiento_envios').insert({ clave: c.clave, paso: c.paso, referencia: ref, estado: 'omitido', motivo: `Incluida en el aviso del ${todayCL(new Date(ahora))}`, nombre: c.nombre.slice(0, 120) });
         }
         await logInfo('seguimientos/envio', `Seguimiento ${c.paso} enviado`, { clave: c.clave, paso: c.paso, canal: elegido.canal });
       } else {

@@ -2,7 +2,7 @@
 // Si cambia un texto aquí, cambia también su plantilla de WhatsApp (hay que volver a enviarla a
 // aprobación de Meta con otro nombre: Meta no deja editar una plantilla aprobada sin revisarla de nuevo).
 
-export type Paso = '1A' | '1B' | '2A' | '3A' | '4A';
+export type Paso = '1A' | '1B' | '2A' | '3A' | '4A' | '4P';
 
 export type DatosTexto = { nombre: string; fecha?: string; enlace?: string };
 
@@ -20,6 +20,7 @@ export function textoWhatsapp(paso: Paso, d: DatosTexto): string {
     case '2A': return `${hola(d.nombre)}, ¿cómo vas? Cuéntame qué días y horarios te acomodan para tu próxima sesión.`;
     case '3A': return `${hola(d.nombre)}, ¿cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos. Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.`;
     case '4A': return `${hola(d.nombre)}, ¿cómo estás? La sesión del ${d.fecha} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: ${d.enlace}`;
+    case '4P': return `${hola(d.nombre)}, ¿cómo estás? Te recuerdo que tu sesión del ${d.fecha} me aparece pendiente de pago. El pago debe quedar confirmado antes de la sesión, idealmente con 24 horas de anticipación. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: ${d.enlace}`;
   }
 }
 
@@ -34,6 +35,7 @@ export function correoSeguimiento(paso: Paso, d: DatosTexto): { asunto: string; 
     case '2A': return { asunto: 'Tu próxima sesión', saludo, parrafos: ['¿Cómo vas? Cuéntame qué días y horarios te acomodan para tu próxima sesión.'] };
     case '3A': return { asunto: 'Quería saber de ti', saludo, parrafos: ['¿Cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos.', SALIDA] };
     case '4A': return { asunto: 'Sesión pendiente de pago', saludo, parrafos: [`¿Cómo estás? La sesión del ${d.fecha} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso.`, `Te dejo el enlace: ${d.enlace}`] };
+    case '4P': return { asunto: 'Tu próxima sesión está pendiente de pago', saludo, parrafos: [`¿Cómo estás? Te recuerdo que tu sesión del ${d.fecha} me aparece pendiente de pago. El pago debe quedar confirmado antes de la sesión, idealmente con 24 horas de anticipación.`, `Puedes pagar con tarjeta por Flow o por transferencia subiendo el comprobante: ${d.enlace}`, 'Si ya la pagaste, avísame y lo reviso.'] };
   }
 }
 
@@ -64,6 +66,8 @@ export const PLANTILLAS: PlantillaSeguimiento[] = [
   { paso: '2A', nombre: 'seguimiento_proxima_sesion_2a', categoria: 'UTILITY', cuerpo: 'Hola {{1}}, ¿cómo vas? Cuéntame qué días y horarios te acomodan para tu próxima sesión.', ejemplo: ['Camila'] },
   { paso: '3A', nombre: 'seguimiento_retomar_3a_v2', categoria: 'MARKETING', cuerpo: 'Hola {{1}}, ¿cómo has estado? Pasó un tiempo desde nuestra última sesión y quería saber de ti. Si quieres retomar, me escribes y coordinamos. Si prefieres que no te escriba más, me lo dices y no lo vuelvo a hacer.', ejemplo: ['Camila'] },
   { paso: '4A', nombre: 'seguimiento_pago_pendiente_4a', categoria: 'UTILITY', cuerpo: 'Hola {{1}}, ¿cómo estás? La sesión del {{2}} me aparece pendiente de pago. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: {{3}}\n\nValentina Orellana, Psicóloga', ejemplo: ['Camila', 'martes 17 de noviembre', 'https://www.valentinaorellana.cl/pagar/ejemplo'] },
+  // 4P (12 dic 2026): plantilla nueva, hay que enviarla a aprobación de Meta antes de que se use por WhatsApp.
+  { paso: '4P', nombre: 'seguimiento_pago_antes_4p', categoria: 'UTILITY', cuerpo: 'Hola {{1}}, ¿cómo estás? Te recuerdo que tu sesión del {{2}} me aparece pendiente de pago. El pago debe quedar confirmado antes de la sesión, idealmente con 24 horas de anticipación. Si ya la pagaste, avísame y lo reviso. Te dejo el enlace: {{3}}\n\nValentina Orellana, Psicóloga', ejemplo: ['Camila', 'martes 17 de noviembre a las 19:00', 'https://www.valentinaorellana.cl/pagar/ejemplo'] },
 ];
 
 export const plantillaDe = (paso: Paso) => PLANTILLAS.find((p) => p.paso === paso)!;
@@ -71,7 +75,7 @@ export const plantillaDe = (paso: Paso) => PLANTILLAS.find((p) => p.paso === pas
 /** Variables de la plantilla, en orden. */
 export function variablesPlantilla(paso: Paso, d: DatosTexto): string[] {
   // Meta no acepta variables vacías: sin nombre no se usa la plantilla (quien llama lo revisa).
-  return paso === '4A' ? [d.nombre, d.fecha ?? '', d.enlace ?? ''] : [d.nombre];
+  return paso === '4A' || paso === '4P' ? [d.nombre, d.fecha ?? '', d.enlace ?? ''] : [d.nombre];
 }
 
 export const NOMBRE_PASO: Record<Paso, string> = {
@@ -80,4 +84,5 @@ export const NOMBRE_PASO: Record<Paso, string> = {
   '2A': 'Paciente sin próxima hora',
   '3A': 'Paciente en pausa (aprobado por ti)',
   '4A': 'Sesión pendiente de pago',
+  '4P': 'Sesión próxima sin pagar (2 días antes)',
 };

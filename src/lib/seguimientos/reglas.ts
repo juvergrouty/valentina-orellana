@@ -24,6 +24,7 @@ export const INTERVALO_POR_DEFECTO = 7;
 export const DIAS_PAUSA = 30;        // 3A: 30 días o más desde la última sesión
 export const DIAS_COBRO = 2;         // 4A: 2 días después de la sesión
 export const DIAS_COBRO_MAX = 7;     // 4A: no se manda por sesiones más antiguas (evita una ola al activarlo)
+export const DIAS_ANTES_PAGO = 2;    // 4P: 2 días antes de la sesión, si sigue sin pagar (Vale, 12 dic 2026)
 // "Máximo 2 mensajes automáticos por persona en total": la secuencia 1 tiene justo 2 (1A y 1B). Para
 // pacientes (2A y 4A, que se repiten a lo largo de meses) el tope se cuenta en los últimos 30 días;
 // si fuera de por vida, después de dos meses una paciente nunca más recibiría el aviso de pago.
@@ -219,11 +220,11 @@ export type ReservaCobro = {
   payment_note?: string | null;
   notes?: string | null;
   payment_method?: string | null;
+  created_at?: string | null;
 };
 
-/** ¿Corresponde el aviso de pago pendiente (2 a 7 días después de la sesión)? `cobrable` es
- *  esCobrable(b) de debt.ts (la misma regla de /pagar): una reserva web abandonada nunca cobra. */
-export function cobroPendienteVencido(b: ReservaCobro, hoy: string, cobrable: boolean): boolean {
+/** La hora es real, tiene monto y nadie la ha pagado ni anulado (la base de 4A y 4P). */
+function sinPagarCobrable(b: ReservaCobro, cobrable: boolean): boolean {
   if (!cobrable || b.session_date === '2099-12-31') return false;
   if (b.paid_at || b.debt_voided === true || !((b.amount ?? 0) > 0)) return false;
   if (b.payment_note === 'Sin costo' || b.no_show === true) return false;
@@ -234,8 +235,26 @@ export function cobroPendienteVencido(b: ReservaCobro, hoy: string, cobrable: bo
   if (/PagoSinAviso|ComprobanteTransferencia|TransferenciaPorRevisar/.test(notas)) return false;
   // "Paga en consulta": se cobra en la sesión, sin enlace.
   if ((b.payment_method == null || b.payment_method === 'manual') && notas.split('\n').some((l) => l.trim() === 'PagoEnConsulta')) return false;
+  return true;
+}
+
+/** ¿Corresponde el aviso de pago pendiente (2 a 7 días después de la sesión)? `cobrable` es
+ *  esCobrable(b) de debt.ts (la misma regla de /pagar): una reserva web abandonada nunca cobra. */
+export function cobroPendienteVencido(b: ReservaCobro, hoy: string, cobrable: boolean): boolean {
+  if (!sinPagarCobrable(b, cobrable)) return false;
   const dias = diasEntre(b.session_date, hoy);
   return dias >= DIAS_COBRO && dias <= DIAS_COBRO_MAX;
+}
+
+/** ¿Corresponde el aviso de pago ANTES de la sesión (4P)? Desde 2 días antes; si ese día no se
+ *  puede enviar (domingo, feriado o fuera de horario), sale el primer momento hábil del día anterior.
+ *  No se manda si la hora se agendó hace menos de 24 horas: el link de pago acaba de salir. */
+export function pagoPendienteProximo(b: ReservaCobro, hoy: string, cobrable: boolean, ahora: number): boolean {
+  if (!sinPagarCobrable(b, cobrable)) return false;
+  const creada = ms(b.created_at ?? null);
+  if (Number.isFinite(creada) && ahora - creada < DIA_MS) return false;
+  const faltan = diasEntre(hoy, b.session_date);
+  return faltan >= 1 && faltan <= DIAS_ANTES_PAGO;
 }
 
 // ─── Canal, tope e idempotencia ─────────────────────────────────────────────
@@ -259,10 +278,10 @@ export function elegirCanal(p: {
 export type EnvioParaTope = { paso: string; estado: string; enviado_at: string | null; telefono: string | null; email: string | null };
 
 /** Mensajes automáticos ya enviados a esta persona en los últimos 30 días (por teléfono o correo).
- *  El 3A (aprobado a mano por Vale) y el resumen no cuentan. */
+ *  El 3A (aprobado a mano por Vale), el aviso de pago antes de la sesión (4P) y el resumen no cuentan. */
 export function enviadosRecientes(envios: EnvioParaTope[], telefono: string | null, email: string | null, ahora: number): number {
   const correo = normalizarCorreo(email);
-  return envios.filter((e) => e.estado === 'enviado' && e.paso !== '3A' && e.paso !== 'resumen'
+  return envios.filter((e) => e.estado === 'enviado' && e.paso !== '3A' && e.paso !== '4P' && e.paso !== 'resumen'
     && ahora - ms(e.enviado_at) < TOPE_VENTANA_DIAS * DIA_MS
     && ((telefono && mismoTelefono(e.telefono, telefono)) || (correo && normalizarCorreo(e.email) === correo))).length;
 }
