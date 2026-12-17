@@ -16,7 +16,7 @@ export function nombreSaludo(nombre: string | null | undefined): string {
 }
 import { asuntoAnulacion, htmlAnulacion, textoAnulacion, type DatosAnulacion } from './correoAnulacion';
 import { cierreFirmaHtml, LOGO_HEADER_HTML, FIRMA_GMAIL, REGISTRO_SUPERINTENDENCIA_HTML } from './firmaCorreo';
-import { correoSeguimiento, correoTextoPlano, type Paso, type DatosTexto } from './seguimientos/textos';
+import { correoSeguimiento, correoTextoPlano, REGLAS_PAGO_4P, type Paso, type DatosTexto } from './seguimientos/textos';
 import { asuntoPrueba, htmlCorreoMasivo } from './correoMasivo';
 import { bloqueEntrarSesion, enlacePacienteSesion, enlaceValeSesion, filaEnlaceVale, meetDeNotas, normalizarMeet } from './enlaceSesion';
 
@@ -1448,6 +1448,49 @@ export async function sendSeguimientoEmail(paso: Paso, to: string, datos: DatosT
     text: correoTextoPlano(paso, datos),
   }, opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined);
   await logEmail(`email/seguimiento-${paso}`, to, c.asunto, !res.error, res.error?.message);
+  if (res.error) return { sent: false, reason: res.error.message };
+  return { sent: true };
+}
+
+// ─── Recordatorio de pago antes de la sesión (seguimiento 4P, Vale 12 dic 2026) ───
+// Mismo formato que "Enlace de pago para tu sesión" (logo, saludo, botón Pagar mi sesión y el cierre
+// de todos los correos a pacientes), con el enlace /pagar/<ficha> que cobra en vivo lo pendiente.
+export function recordatorioPagoHtml(d: { nombre: string; fecha: string; enlace: string; monto?: number }): { asunto: string; html: string } {
+  const asunto = 'Recordatorio de pago de tu próxima sesión — Ps. Valentina Orellana';
+  const html = `
+      <div style="font-family:'Georgia',serif;max-width:560px;margin:0 auto;padding:2rem;color:#1A1A18;background:#FAF7F4;">
+        ${LOGO_HEADER}
+        <h1 style="font-size:1.5rem;font-weight:400;margin-bottom:0.5rem;">Tu sesión está pendiente de pago</h1>
+        <p style="color:#6B6860;font-size:0.9rem;margin-bottom:1.5rem;font-family:'Inter',sans-serif;">
+          Hola ${escapeHtml(nombreSaludo(d.nombre))}, te recuerdo que tu sesión del ${escapeHtml(d.fecha)} todavía aparece pendiente de pago. Puedes pagarla con el siguiente enlace seguro.
+        </p>
+        ${d.monto && d.monto > 0 ? `<div style="background:#F4F0EC;padding:1.5rem;margin-bottom:1.5rem;">
+          <table style="width:100%;border-collapse:collapse;font-family:'Inter',sans-serif;font-size:0.85rem;">
+            <tr><td style="padding:0.4rem 0;color:#6B6860;width:40%;">Fecha</td><td style="padding:0.4rem 0;font-weight:500;">${escapeHtml(d.fecha)}</td></tr>
+            <tr><td style="padding:0.4rem 0;color:#6B6860;">Valor</td><td style="padding:0.4rem 0;font-weight:500;">${formatCLP(d.monto)}</td></tr>
+          </table>
+        </div>` : ''}
+        <a href="${d.enlace}"
+           style="display:inline-block;background:#576352;color:white;padding:0.85rem 1.75rem;
+                  text-decoration:none;font-family:'Inter',sans-serif;font-size:0.78rem;
+                  letter-spacing:0.1em;text-transform:uppercase;border-radius:4px;">
+          Pagar mi sesión
+        </a>
+        <p style="font-family:'Inter',sans-serif;font-size:0.85rem;color:#6B6860;margin-top:1rem;">${FORMAS_DE_PAGO}</p>
+        <p style="font-size:0.9rem;margin:1.5rem 0 0;font-family:'Inter',sans-serif;line-height:1.5;color:#6B6860;">${REGLAS_PAGO_4P}</p>
+        <p style="font-family:'Inter',sans-serif;font-size:0.85rem;color:#6B6860;margin-top:1rem;">Si ya la pagaste, avísame y lo reviso.</p>
+        ${CIERRE_PACIENTE}
+      </div>
+    `;
+  return { asunto, html };
+}
+export async function sendRecordatorioPagoEmail(to: string, d: { nombre: string; fecha: string; enlace: string; monto?: number }, opts: { idempotencyKey?: string } = {}): Promise<{ sent: boolean; reason?: string }> {
+  const client = getResend();
+  if (!client) return { sent: false, reason: 'RESEND_API_KEY no configurado' };
+  const { asunto, html } = recordatorioPagoHtml(d);
+  const res = await client.emails.send({ from: FROM, replyTo: PATIENT_REPLY_TO, to, subject: asunto, html },
+    opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined);
+  await logEmail('email/seguimiento-4P', to, asunto, !res.error, res.error?.message);
   if (res.error) return { sent: false, reason: res.error.message };
   return { sent: true };
 }
