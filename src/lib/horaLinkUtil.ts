@@ -10,6 +10,8 @@ export const MARCA_PLAZO_VISTO = 'HoraLinkPlazoVisto';           // Vale apretó
 export const MARCA_PASOS_WA_ENVIADOS = 'PasosWhatsappEnviados';  // PasosWhatsappEnviados <iso>
 export const MARCA_PASOS_WA_PENDIENTE = 'PasosWhatsappPendiente'; // no se pudieron enviar solos: Vale los manda
 export const MARCA_PASOS_WA_HECHO = 'PasosWhatsappHecho';        // Vale apretó «Ya se los mandé»
+export const MARCA_PASOS_WA_APAGADO = 'PasosWhatsappApagado';    // WhatsApp del sitio apagado y la paciente tiene correo: no se espera envío
+export const MOTIVO_WA_APAGADO = 'whatsapp-apagado';              // sufijo de PasosWhatsappPendiente: sin correo y WhatsApp apagado (no es fallo)
 export const MARCA_BOLETA_DATOS = 'BoletaPendienteDatos';        // pagada, falta el RUT para la boleta
 export const MARCA_BOLETA_DATOS_OCULTA = 'BoletaPendienteDatosOculta'; // Vale la ocultó del Inicio
 

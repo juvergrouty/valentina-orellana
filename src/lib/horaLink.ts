@@ -18,15 +18,15 @@ import { chocaConOtraSesion, horaDisponible } from './disponibilidad';
 import { syncBookingToCalendar, deleteBookingFromCalendar } from './syncCalendar';
 import { upsertPatientFromBooking } from './patients';
 import { agregarLineaNotas, cambiarNotas, folioVigente } from './apigateway';
-import { hoursUntilSessionCL } from './dateUtils';
+import { hoursUntilSessionCL, todayCL } from './dateUtils';
 import { sendExpiredBookingAdminAlert, ADMIN_EMAIL_FALLBACK, sendPaymentLinkEmail } from './email';
-import { sendWhatsappText, sendWhatsappTemplate } from './whatsapp';
+import { sendWhatsappText, sendWhatsappTemplate, getWhatsappConfig } from './whatsapp';
 import { stepsPageUrl } from './stepsPage';
 import { meetDeNotas, normalizarMeet } from './enlaceSesion';
 import { conEstacionamiento } from '../data/consulta';
 import { origenManual, utmEnUrl } from './origen';
 import {
-  MARCA_HORA_LINK, MARCA_HORA_VENCIDA, MARCA_HORA_VENCIDA_VISTA, MARCA_PASOS_WA_ENVIADOS, MARCA_PASOS_WA_PENDIENTE,
+  MARCA_HORA_LINK, MARCA_HORA_VENCIDA, MARCA_HORA_VENCIDA_VISTA, MARCA_PASOS_WA_ENVIADOS, MARCA_PASOS_WA_PENDIENTE, MARCA_PASOS_WA_APAGADO, MOTIVO_WA_APAGADO,
   MARCA_PASOS_WA_HECHO, MARCA_BOLETA_DATOS, MARCA_BOLETA_DATOS_OCULTA, MARCA_PLAZO_VENCIDO, MARCA_PLAZO_VISTO, mensajeRecordatorioHora,
   calcularVence, correoValido, mensajeHoraWhatsapp, mensajePasosWhatsapp, origenValido, retencionHoras, tieneMarca,
   enlaceWhatsapp, esHoraLink, type OrigenHora,
@@ -341,11 +341,22 @@ export async function vencerHorasLink(hastaMs = Date.now() + 20_000): Promise<{ 
 
 /**
  * Pasos a seguir por WhatsApp (se agendó con teléfono), una sola vez por reserva. Lo llama la tarea
- * "confirmacion" de tareasEnvio.ts tras el pago. Nunca falla hacia afuera: si WhatsApp no está
- * disponible deja la marca PasosWhatsappPendiente y Vale ve en el Inicio el botón para mandarlos ella.
+ * "confirmacion" de tareasEnvio.ts tras el pago. Nunca falla hacia afuera.
+ *
+ * 17 dic 2026 (Vale: «no me puede decir no se envió algo que no se espera que se mande»): mientras el
+ * WhatsApp del sitio está apagado (sin conexión de Meta ni de Kapso) no se intenta nada y no se
+ * registra ningún fallo. Si la paciente tiene correo, le llega todo por correo y no queda aviso; si
+ * no tiene correo, Vale ve en el Inicio el mensaje listo para mandarlo ella (sin decir que algo falló).
+ * El aviso de fallo queda solo para un envío que debía salir (WhatsApp encendido) y no salió.
  */
-export async function enviarPasosWhatsapp(b: { id: string; patient_name: string; patient_phone: string | null; session_type: string; session_date: string; session_time: string; notes: string | null }): Promise<'enviado' | 'pendiente' | 'ya'> {
-  if (tieneMarca(b.notes, MARCA_PASOS_WA_ENVIADOS) || tieneMarca(b.notes, MARCA_PASOS_WA_PENDIENTE)) return 'ya';
+export async function enviarPasosWhatsapp(b: { id: string; patient_name: string; patient_phone: string | null; patient_email?: string | null; session_type: string; session_date: string; session_time: string; notes: string | null }): Promise<'enviado' | 'pendiente' | 'ya' | 'apagado'> {
+  if (tieneMarca(b.notes, MARCA_PASOS_WA_ENVIADOS) || tieneMarca(b.notes, MARCA_PASOS_WA_PENDIENTE) || tieneMarca(b.notes, MARCA_PASOS_WA_APAGADO)) return 'ya';
+  if (!(await getWhatsappConfig())) {
+    const iso = new Date().toISOString();
+    // Con correo: nada que hacer (la confirmación va por correo). Sin correo: Vale los manda ella.
+    await agregarLineaNotas(b.id, b.patient_email ? `${MARCA_PASOS_WA_APAGADO} ${iso}` : `${MARCA_PASOS_WA_PENDIENTE} ${iso} ${MOTIVO_WA_APAGADO}`);
+    return 'apagado';
+  }
   const texto = await textoPasosWhatsapp(b);
   let enviado = false;
   let motivo = 'sin teléfono';
@@ -393,6 +404,8 @@ export type AvisoHora = {
   recordatorio?: 'whatsapp' | 'correo' | 'nada' | 'sesion' | 'enviando';
   bookingId: string; paciente: string; fecha: string; hora: string; cuando: string; monto: number;
   waUrl?: string;
+  /** Pasos a seguir: no salieron solos porque el WhatsApp del sitio está apagado (no es un fallo). */
+  waApagado?: boolean;
 };
 
 export async function avisosHoraLink(): Promise<AvisoHora[]> {
@@ -406,6 +419,7 @@ export async function avisosHoraLink(): Promise<AvisoHora[]> {
   const avisos: AvisoHora[] = [];
   const marcaEn = (n: string | null, m: string) => new RegExp(`^${m} (\\S+)`, 'm').exec(n ?? '')?.[1] ?? '';
   let datos: { direccion: string | null; pasosUrl: string | null } | null = null;
+  const hoy = todayCL();
   for (const b of data ?? []) {
     if (!esHoraLink(b.notes)) continue;
     const base = { bookingId: b.id, paciente: b.patient_name, fecha: b.session_date, hora: String(b.session_time).slice(0, 5), monto: b.amount ?? 0 };
@@ -419,10 +433,12 @@ export async function avisosHoraLink(): Promise<AvisoHora[]> {
       avisos.push({ ...base, tipo: 'plazo', cuando: m?.[1] ?? '', recordatorio: via,
         waUrl: enlaceWhatsapp(b.patient_phone, mensajeRecordatorioHora({ nombre: b.patient_name, fecha: b.session_date, hora: base.hora, url, monto: b.amount })) });
     }
-    if (b.paid_at && b.status !== 'cancelled' && tieneMarca(b.notes, MARCA_PASOS_WA_PENDIENTE) && !tieneMarca(b.notes, MARCA_PASOS_WA_HECHO)) {
+    // Solo antes de la sesión: después ya no sirve mandar cómo llegar (17 dic 2026).
+    if (b.paid_at && b.status !== 'cancelled' && b.session_date >= hoy && tieneMarca(b.notes, MARCA_PASOS_WA_PENDIENTE) && !tieneMarca(b.notes, MARCA_PASOS_WA_HECHO)) {
       datos ??= await datosPasos();
       const texto = await textoPasosWhatsapp(b, datos);
-      avisos.push({ ...base, tipo: 'pasos_whatsapp', cuando: marcaEn(b.notes, MARCA_PASOS_WA_PENDIENTE), waUrl: enlaceWhatsapp(b.patient_phone, texto) });
+      const apagado = new RegExp(`^${MARCA_PASOS_WA_PENDIENTE} \\S+ ${MOTIVO_WA_APAGADO}`, 'm').test(b.notes ?? '');
+      avisos.push({ ...base, tipo: 'pasos_whatsapp', cuando: marcaEn(b.notes, MARCA_PASOS_WA_PENDIENTE), waUrl: enlaceWhatsapp(b.patient_phone, texto), ...(apagado ? { waApagado: true } : {}) });
     }
     // «Boleta pendiente de datos» ahora es el aviso obligatorio de RUT para TODA sesión pagada (rutFaltante.ts).
   }
