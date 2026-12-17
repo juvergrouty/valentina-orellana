@@ -6,6 +6,7 @@ import { logError, logWarn } from './logger';
 import { upsertPatientFromBooking } from './patients';
 import { RUT_EXTRANJERO_SII, rutValido, limpiarRut } from './rut';
 import { normalizarComuna } from '../data/comunas';
+import { textoSii } from './textoSii';
 
 /**
  * Integración con API Gateway (apigateway.cl) — Boletas de Honorarios Electrónicas (BHE).
@@ -150,7 +151,8 @@ export async function emitirBHE(params: {
         CmnaRecep:   params.receptor.comuna ?? '',
       },
     },
-    Detalle: params.detalle.map(d => ({ NmbItem: d.nombre, MontoItem: d.monto })),
+    // Sin tildes: el SII las imprime rotas («SESIA N»). Ver textoSii.
+    Detalle: params.detalle.map(d => ({ NmbItem: textoSii(d.nombre), MontoItem: d.monto })),
   };
 
   return agwPost('/api/v2/sii/bhe/emitidas/emitir', { boleta }, c);
