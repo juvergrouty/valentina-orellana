@@ -150,10 +150,15 @@ for (const tipo of ['individual', 'pareja']) {
     copiar.textContent = 'Copiar mensaje';
   }
 
+  // Se copia con una línea en blanco al inicio: así, pegado justo después de /primera o /primerapareja,
+  // el bloque parte en su propio párrafo (en WhatsApp Enter envía, no salta de línea). WhatsApp recorta
+  // los saltos iniciales si se envía solo.
+  const textoCopiar = () => `\n\n${texto()}`;
+
   copiar.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(texto()); }
+    try { await navigator.clipboard.writeText(textoCopiar()); }
     catch {
-      const t = document.createElement('textarea'); t.value = texto(); document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+      const t = document.createElement('textarea'); t.value = textoCopiar(); document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
     }
     copiar.textContent = '✓ Copiado. Pégalo en WhatsApp';
   });
