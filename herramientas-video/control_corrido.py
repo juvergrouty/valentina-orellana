@@ -97,16 +97,36 @@ def hard_cuts(path):
     return cuts
 
 
-def pauses(path, thr=-35):
-    """Pausas internas ≥0,35 s (silencio bajo `thr` dB), sin contar el inicio ni el final."""
+def pauses(path, thr=None):
+    """Pausas internas >=0,35 s medidas por nivel PROMEDIO (RMS en ventanas de 20 ms), con umbral
+    propio de cada archivo: piso de ruido de la sala (percentil 10) + 6 dB. Así no depende del
+    volumen final ni de picos sueltos. `thr` se ignora (compatibilidad)."""
     if not shutil.which("ffmpeg"):
         return None
-    r = subprocess.run(["ffmpeg", "-nostats", "-i", path, "-af", f"silencedetect=noise={thr}dB:d=0.35",
-                        "-f", "null", "-"], capture_output=True, text=True)
-    st = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", r.stderr)]
-    du = [float(x) for x in re.findall(r"silence_duration: ([\d.]+)", r.stderr)]
-    dur = info(path)[3]
-    return [d for s, d in zip(st, du) if s > 0.5 and s + d < dur - 0.5]
+    r = subprocess.run(["ffmpeg", "-nostats", "-loglevel", "error", "-i", path, "-vn", "-ac", "1", "-ar", "16000",
+                        "-f", "s16le", "-"], capture_output=True)
+    x = np.frombuffer(r.stdout, dtype=np.int16).astype(np.float32) / 32768.0
+    if x.size < 16000:
+        return []
+    win = 320
+    n = x.size // win
+    rms = np.sqrt((x[: n * win].reshape(n, win) ** 2).mean(1) + 1e-12)
+    db = 20 * np.log10(rms)
+    floor = float(np.percentile(db, 10))
+    quiet = db < floor + 6
+    out, i, dur = [], 0, n * 0.02
+    while i < n:
+        if quiet[i]:
+            j = i
+            while j < n and quiet[j]:
+                j += 1
+            s0, d = i * 0.02, (j - i) * 0.02
+            if d >= 0.35 and s0 > 0.5 and s0 + d < dur - 0.5:
+                out.append(d)
+            i = j
+        else:
+            i += 1
+    return out
 
 
 def loudness(path):
@@ -139,6 +159,9 @@ def main():
     ap.add_argument("--original", action="append", required=True)
     ap.add_argument("--cortes", type=int)
     ap.add_argument("--permitir-zoom", action="store_true")
+    ap.add_argument("--referencia", help="mismo corte final con la VOZ ORIGINAL sin procesar (y las mismas frases "
+                    "aceleradas que Vale pidió): las pausas se comparan contra este archivo en vez de las tomas "
+                    "completas, que incluyen partes descartadas")
     ap.add_argument("--out")
     a = ap.parse_args()
     out = a.out or os.path.splitext(a.final)[0] + "_CONTROL"
@@ -221,26 +244,17 @@ def main():
     if pf is None:
         rows.append(("Pausas intactas", None, "sin ffmpeg: NO VERIFICABLE, no se entrega hasta medirlo"))
     else:
-        # umbral de silencio adaptado al ruido de la sala: el primero que encuentra ≥3 pausas en el original
-        po, thr = [], -35
-        for thr in (-45, -40, -35, -30, -25):
-            po = sum((pauses(o, thr) or [] for o in a.original), [])
-            if len(po) >= 3:
-                break
-        # el final se normaliza a -14 LUFS (sube el ruido de sala); se compara al mismo nivel relativo
-        Io = [loudness(o)[0] for o in a.original]
-        Io = float(np.mean([x for x in Io if x is not None])) if any(x is not None for x in Io) else None
-        If = loudness(a.final)[0]
-        off = (If - Io) if (Io is not None and If is not None) else 0.0
-        pf = pauses(a.final, round(thr + off, 1)) or []
+        refs = [a.referencia] if a.referencia else a.original
+        po = sum((pauses(o) or [] for o in refs), [])
+        pf = pauses(a.final) or []
         if po:
-            odur = sum(info(o)[3] for o in a.original)
+            odur = sum(info(o)[3] for o in refs)
             rate_o, rate_f = sum(po) / odur * 60, sum(pf) / dur * 60      # segundos de pausa por minuto
             med_f = float(np.median(pf)) if pf else 0.0
             rows.append(("Sus pausas no se acortaron (son intencionales)",
                          bool(pf) and med_f >= 0.85 * np.median(po) and rate_f >= 0.85 * rate_o,
                          f"pausa mediana {med_f:.2f} s vs original {np.median(po):.2f} s; "
-                         f"{rate_f:.1f} vs {rate_o:.1f} s de pausa por minuto (umbral {thr} dB original, {thr+off:.1f} dB final)"))
+                         f"{rate_f:.1f} vs {rate_o:.1f} s de pausa por minuto (nivel promedio, piso de sala + 6 dB)"))
         else:
             rows.append(("Sus pausas no se acortaron", None, "sin pausas medibles: escuchar a mano"))
 
