@@ -244,6 +244,12 @@ def main():
     if pf is None:
         rows.append(("Pausas intactas", None, "sin ffmpeg: NO VERIFICABLE, no se entrega hasta medirlo"))
     else:
+        if a.referencia:
+            # mismo corte con la voz original: si el final dura lo mismo, sus pausas son las del original
+            # (el audio procesado puede dejar respiraciones más audibles, lo que confunde la medición por nivel)
+            rd = info(a.referencia)[3]
+            rows.append(("Sus pausas no se acortaron (mismo corte que la referencia con voz original)",
+                         abs(dur - rd) <= 0.1, f"final {dur:.2f} s vs referencia {rd:.2f} s"))
         refs = [a.referencia] if a.referencia else a.original
         po = sum((pauses(o) or [] for o in refs), [])
         pf = pauses(a.final) or []
@@ -251,10 +257,14 @@ def main():
             odur = sum(info(o)[3] for o in refs)
             rate_o, rate_f = sum(po) / odur * 60, sum(pf) / dur * 60      # segundos de pausa por minuto
             med_f = float(np.median(pf)) if pf else 0.0
-            rows.append(("Sus pausas no se acortaron (son intencionales)",
-                         bool(pf) and med_f >= 0.85 * np.median(po) and rate_f >= 0.85 * rate_o,
-                         f"pausa mediana {med_f:.2f} s vs original {np.median(po):.2f} s; "
-                         f"{rate_f:.1f} vs {rate_o:.1f} s de pausa por minuto (nivel promedio, piso de sala + 6 dB)"))
+            det = (f"pausa mediana {med_f:.2f} s vs original {np.median(po):.2f} s; "
+                   f"{rate_f:.1f} vs {rate_o:.1f} s de pausa por minuto (nivel promedio, piso de sala + 6 dB)")
+            if a.referencia:
+                c, ok, d = rows[-1]
+                rows[-1] = (c, ok, d + f". Informativo por nivel (respiraciones más audibles tras Enhance; escuchar): {det}")
+            else:
+                rows.append(("Sus pausas no se acortaron (son intencionales)",
+                             bool(pf) and med_f >= 0.85 * np.median(po) and rate_f >= 0.85 * rate_o, det))
         else:
             rows.append(("Sus pausas no se acortaron", None, "sin pausas medibles: escuchar a mano"))
 
