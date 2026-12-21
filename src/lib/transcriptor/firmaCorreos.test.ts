@@ -85,7 +85,7 @@ const correosPaciente: [string, () => Promise<unknown>, boolean][] = [
   ['evaluacion', () => email.sendEvaluationEmail({ patientName: 'Camila Rojas', patientEmail: PACIENTE }), true],
   ['pasos-a-seguir', () => email.sendStepsEmail({ patientName: 'Camila Rojas', patientEmail: PACIENTE, clinicAddress: 'Av. Apoquindo 4499, Las Condes' }), true],
   ['boleta', () => email.sendBoletaEmail({ to: PACIENTE, patientName: 'Camila Rojas', folio: 123, pdfBase64: 'JVBERi0=' }), true],
-  ['masivo', () => email.sendBulkEmail([{ name: 'Camila Rojas', email: PACIENTE, pixelId: 'p1' }], 'Novedades', '<p>Texto del correo masivo.</p>'), true],
+  ['masivo', () => email.sendBulkEmail([{ name: 'Camila Rojas', email: PACIENTE, token: 'a0000000-0000-4000-8000-000000000001.firma' }], 'Novedades', '<p>Texto del correo masivo.</p>'), true],
   ['consentimiento', () => email.sendConsentLinkEmail({ patientName: 'Camila Rojas', patientEmail: PACIENTE, url: 'https://www.valentinaorellana.cl/consentimiento/x' }), true],
   ['consentimiento-pareja', () => email.sendConsentLinkEmail({ patientName: '', patientEmail: PACIENTE, url: 'https://www.valentinaorellana.cl/consentimiento/y', destinatarioEnLog: 'c***@ejemplo.cl' }), true],
   ['consentimiento-copia', () => email.sendConsentSignedCopy({ to: [PACIENTE, 'vale@ejemplo.cl'], signerName: 'Camila Rojas', signerRut: '12.345.678-5', signedAt: '19-10-2026 10:00', plainText: 'Texto del consentimiento.', marcadas: ['Grabar el audio'] }), false],
@@ -125,7 +125,10 @@ for (const [nombre, envio, conRegistro] of correosPaciente) {
     assert.equal((h.match(/Un saludo,/g) ?? []).length, 1);
     const despues = firma.slice(FIRMA_GMAIL.length);
     assert.equal(despues.includes(REGISTRO_SUPERINTENDENCIA_HTML), conRegistro, conRegistro ? 'registro debajo de la firma' : 'sin registro (no lo tenía)');
-    assert.equal(despues.replace(REGISTRO_SUPERINTENDENCIA_HTML, '').replace(/<[^>]+>/g, '').trim(), '', 'la firma es lo último del correo');
+    // Excepción (10 dic 2026): el correo masivo lleva debajo de la firma su pie de baja (bajaCorreo.ts).
+    const sinPieBaja = nombre === 'masivo' ? despues.replace(/<p[^>]*>Recibes este correo porque eres paciente[\s\S]*?<\/p>/, '') : despues;
+    if (nombre === 'masivo') assert.notEqual(sinPieBaja, despues, 'el masivo lleva el pie de baja');
+    assert.equal(sinPieBaja.replace(REGISTRO_SUPERINTENDENCIA_HTML, '').replace(/<[^>]+>/g, '').trim(), '', 'la firma es lo último del correo');
     assert.equal((h.match(/Reg\. Superintendencia/g) ?? []).length, conRegistro ? 1 : 0, 'el registro aparece una sola vez');
     // El cierre antiguo ya no está.
     assert.doesNotMatch(h, /Ps\. Valentina Orellana · Psicóloga · Reg\./);
@@ -151,7 +154,9 @@ test('paciente · el contenido y los botones de cada correo siguen ahí (solo ca
   assert.match(pasos.html, /condiciones del servicio y la política de privacidad/);
   (globalThis as { __voEnviados?: Msg[] }).__voEnviados = [];
   const masivo = await armar(correosPaciente.find(([n]) => n === 'masivo')![1]);
-  assert.match(masivo.html, /api\/abierto\/p1\.gif/, 'el píxel de apertura sigue');
+  // Desde el 10 dic 2026: sin imagen de apertura y con enlace de baja (bajaCorreo.ts).
+  assert.doesNotMatch(masivo.html, /api\/abierto\//, 'sin imagen de apertura');
+  assert.match(masivo.html, /valentinaorellana\.cl\/baja\?t=/, 'con enlace de baja');
 });
 
 for (const [nombre, envio] of correosInternos) {

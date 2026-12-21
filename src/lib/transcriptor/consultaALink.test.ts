@@ -184,10 +184,13 @@ test('panel: botón en la sesión y en la ficha, acción del servidor y vuelta c
   assert.match(f, /onsubmit="return confirm\('¿Cambiar esta sesión a link de pago\?/);
 });
 
-test('/pagar/<ficha>: ofrece Flow ("Ir a pagar") y transferencia con datos y comprobante, y lo dice arriba', () => {
+test('/pagar/<ficha>: ofrece Flow (un botón por medio de pago) y transferencia con datos y comprobante, y lo dice arriba', () => {
   const p = leer('src/pages/pagar/[id].astro');
   assert.match(p, /\{FORMAS_DE_PAGO\}<\/p>/);
-  assert.match(p, /id="btn-pagar"/);
+  // Desde #15 y #16 ya no hay un solo botón "Ir a pagar": cada medio (data-medio) va directo a Flow.
+  assert.match(p, /<MediosDePago transferenciaManual=/);
+  assert.match(p, /querySelectorAll\('\[data-medio\]'\)/);
+  assert.match(leer('src/components/pago/MediosDePago.astro'), /data-medio=/);
   assert.match(p, /fetch\('\/api\/pagar-deuda'/);
   assert.match(p, /id="transfer-box"/);
   assert.match(p, /fetch\('\/api\/comprobante-transferencia'/);

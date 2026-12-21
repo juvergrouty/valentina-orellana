@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { SupabaseMemoria } from './pruebas/supabaseMemoria';
 import { FIRMA_GMAIL, LOGO_HEADER_HTML } from '../firmaCorreo';
-import { AVISO_CIERRE_DUPLICADO, asuntoPrueba, htmlCorreoMasivo, terminaConCierre, textoMasivoAHtml } from '../correoMasivo';
+import { AVISO_CIERRE_DUPLICADO, URL_BAJA_EJEMPLO, asuntoPrueba, htmlCorreoMasivo, terminaConCierre, textoMasivoAHtml } from '../correoMasivo';
 
 const STUB = pathToFileURL(join(import.meta.dirname, 'pruebas', 'supabaseGlobal.ts')).href;
 const RESEND = 'data:text/javascript,' + encodeURIComponent(`
@@ -55,25 +55,37 @@ beforeEach(() => {
 const TEXTO = 'Les cuento que en noviembre cambio mi horario.\nLos jueves atenderé hasta las 20:00 <importante> & más.';
 
 // ─── 1. Vista previa = envío real ────────────────────────────────────────────────────────────────
-test('vista previa: el HTML es idéntico al que arma el envío real (sendBulkEmail)', async () => {
+const TOKEN = '0b3c0b3c-0b3c-4b3c-8b3c-0b3c0b3c0b3c.firmaDePrueba';
+const URL_BAJA = `https://www.valentinaorellana.cl/baja?t=${encodeURIComponent(TOKEN)}`;
+
+test('vista previa: el HTML es idéntico al que arma el envío real (sendBulkEmail), salvo el enlace de baja de cada persona', async () => {
   const cuerpo = textoMasivoAHtml(TEXTO);
-  await email.sendBulkEmail([{ name: 'Camila Rojas', email: 'camila@ejemplo.cl' }], 'Novedades', cuerpo);
+  await email.sendBulkEmail([{ name: 'Camila Rojas', email: 'camila@ejemplo.cl', token: TOKEN }], 'Novedades', cuerpo);
   assert.equal(enviados().length, 1);
   const vista = htmlCorreoMasivo({ nombre: 'Camila Rojas', cuerpoHtml: cuerpo });
-  assert.equal(enviados()[0].html, vista, 'mismo HTML exacto');
+  assert.equal(enviados()[0].html, vista.replace(URL_BAJA_EJEMPLO, URL_BAJA), 'mismo HTML exacto, con su enlace de baja');
   if (process.env.VO_CORREOS_DIR) {
     mkdirSync(process.env.VO_CORREOS_DIR, { recursive: true });
     writeFileSync(join(process.env.VO_CORREOS_DIR, 'masivo-vista-previa.html'), `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#fff;">${vista}</body></html>`);
   }
 });
 
-test('vista previa: con píxel de apertura, el envío real es el mismo armado + el píxel', async () => {
+test('baja (10 dic 2026): cada correo masivo lleva su enlace de baja y la cabecera de baja en 1 clic, sin imagen de apertura', async () => {
   const cuerpo = textoMasivoAHtml(TEXTO);
-  await email.sendBulkEmail([{ name: 'Camila Rojas', email: 'camila@ejemplo.cl', pixelId: '0b3c-uuid' }], 'Novedades', cuerpo);
-  assert.equal(enviados()[0].html, htmlCorreoMasivo({ nombre: 'Camila Rojas', cuerpoHtml: cuerpo, pixelId: '0b3c-uuid' }));
-  assert.match(enviados()[0].html, /api\/abierto\/0b3c-uuid\.gif/);
-  // Un id raro no se inyecta en el HTML.
-  assert.doesNotMatch(htmlCorreoMasivo({ nombre: 'x', cuerpoHtml: '', pixelId: '"><script>' }), /script/);
+  await email.sendBulkEmail([{ name: 'Camila Rojas', email: 'camila@ejemplo.cl', token: TOKEN }], 'Novedades', cuerpo);
+  const m = enviados()[0] as Msg & { headers?: Record<string, string> };
+  assert.ok(m.html.includes(`href="${URL_BAJA}"`), 'enlace de baja propio');
+  assert.doesNotMatch(m.html, /camila@ejemplo\.cl/, 'el correo no va en el HTML');
+  assert.doesNotMatch(m.html, /api\/abierto\//, 'sin imagen de apertura');
+  assert.equal(m.headers?.['List-Unsubscribe'], `<https://www.valentinaorellana.cl/api/baja?t=${encodeURIComponent(TOKEN)}>`);
+  assert.equal(m.headers?.['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
+  // Sin token no sale (no hay correo masivo sin baja).
+  (globalThis as { __voEnviados?: Msg[] }).__voEnviados = [];
+  const r = await email.sendBulkEmail([{ name: 'X', email: 'x@ejemplo.cl', token: '' }], 'Novedades', cuerpo);
+  assert.equal(enviados().length, 0);
+  assert.equal(r.skipped, 1);
+  // Un enlace raro no se inyecta en el HTML.
+  assert.doesNotMatch(htmlCorreoMasivo({ nombre: 'x', cuerpoHtml: '', urlBaja: '"><script>' }), /script/);
 });
 
 test('vista previa: logo, "Hola <nombre>,", el texto (escapado), "Un saludo," y la firma, en ese orden', () => {
@@ -97,7 +109,7 @@ test('la página y el endpoint usan el mismo armado (correoMasivo.ts), no uno pr
   assert.match(api, /const bodyHtml = textoMasivoAHtml\(body\);/);
   const em = leer('src/lib/email.ts');
   const bulk = em.slice(em.indexOf('export async function sendBulkEmail'), em.indexOf('export async function sendBulkTestEmail'));
-  assert.match(bulk, /htmlCorreoMasivo\(\{ nombre: r\.name, cuerpoHtml: bodyHtml, pixelId: r\.pixelId \}\)/);
+  assert.match(bulk, /htmlCorreoMasivo\(\{ nombre: r\.name, cuerpoHtml: bodyHtml, urlBaja: urlPaginaBaja\(r\.token\) \}\)/);
 });
 
 // ─── 2. Cierre duplicado ─────────────────────────────────────────────────────────────────────────
