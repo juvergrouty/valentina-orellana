@@ -46,7 +46,7 @@ create unique index if not exists seguimiento_personas_paciente on public.seguim
 -- un mismo paso nunca salga dos veces aunque la tarea corra cada 5 minutos; la fila se "toma" antes
 -- de enviar (estado en_curso) y se cierra despues (enviado / error).
 --  clave:      'consulta:<id>' | 'paciente:<patient_id>' | 'resumen'
---  paso:       '1A' | '1B' | '2A' | '3A' | '4A' | 'resumen'
+--  paso:       '1A' | '1B' | '2A' | '3A' | '4A' | '4P' (desde 0032) | 'resumen'
 --  estado por_aprobar/aprobado: 3A (pausa) y 1B de consultas por correo, que esperan a Vale.
 --  referencia: '' (1A/1B), fecha de la ultima sesion (2A/3A), id de la reserva (4A), fecha (resumen)
 create table if not exists public.seguimiento_envios (
