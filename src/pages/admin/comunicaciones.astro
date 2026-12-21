@@ -8,6 +8,10 @@ import { AVISO_CIERRE_DUPLICADO } from '../../lib/correoMasivo';
 const sentParam   = Astro.url.searchParams.get('sent');
 const failedParam = Astro.url.searchParams.get('failed');
 const errorParam  = Astro.url.searchParams.get('error');
+// Personas que no recibieron el masivo por baja, queja de spam o rebote (10 dic 2026, src/lib/bajaCorreo.ts).
+const excluidosParam = Astro.url.searchParams.get('excluidos');
+// Desde el 10 dic 2026 los correos masivos ya no llevan imagen de apertura (no se mide por persona).
+const SIN_APERTURAS_DESDE = '2026-12-10';
 // Pestaña "Automáticos" (16 oct 2026): confirmaciones, recordatorios, pasos,
 // boletas, reseñas, evaluaciones… todo lo que la página manda sola.
 const tab         = Astro.url.searchParams.get('tab') === 'automaticos' ? 'automaticos' : 'masivos';
@@ -66,6 +70,17 @@ function fmt(iso: string) {
         ✓ Correo enviado a {sentParam} paciente{sentParam !== '1' ? 's' : ''}.
         {failedParam && failedParam !== '0' && ` (${failedParam} fallaron)`}
       </div>
+    )}
+    {excluidosParam && excluidosParam !== '0' && (
+      <div class="alert-success" style="margin:1rem 1.5rem 0;background:#f3f4f6;color:#374151;border-color:#e5e7eb;">
+        {excluidosParam} paciente{excluidosParam !== '1' ? 's' : ''} no lo recibi{excluidosParam !== '1' ? 'eron' : 'ó'}: se dio de baja, marcó spam o su correo rebota.
+      </div>
+    )}
+    {errorParam === 'falta_0032' && (
+      <div class="alert-error" style="margin:1rem 1.5rem 0;">⚠ No se envió nada: falta aplicar la actualización 0032 de la base de datos (bajas del correo masivo).</div>
+    )}
+    {errorParam === 'preferencias' && (
+      <div class="alert-error" style="margin:1rem 1.5rem 0;">⚠ No se envió nada: no se pudieron revisar las bajas del correo. Intenta de nuevo en un rato.</div>
     )}
     {errorParam === 'none_selected' && (
       <div class="alert-error" style="margin:1rem 1.5rem 0;">⚠ No se envió nada: elige al menos un paciente en "Selección manual".</div>
@@ -150,7 +165,8 @@ function fmt(iso: string) {
               {history.map(e => {
                 const dest = (destPorEnvio.get(String(e.id)) ?? []).filter(d => d.sent);
                 const abiertos = dest.filter(d => d.opened_at);
-                const tasa = dest.length ? Math.round((abiertos.length / dest.length) * 100) : null;
+                const sinMedicion = String(e.created_at ?? '') >= SIN_APERTURAS_DESDE;
+                const tasa = dest.length && !sinMedicion ? Math.round((abiertos.length / dest.length) * 100) : null;
                 return (
                 <tr>
                   <td style="font-weight:600;color:#111827;">{String(e.subject ?? '')}</td>
@@ -173,7 +189,7 @@ function fmt(iso: string) {
               ); })}
             </tbody>
           </table>
-          <p style="font-size:0.75rem;color:#6b7280;margin:0.75rem 0 0;">Abiertos es aproximado: se cuenta cuando el correo carga sus imágenes. Algunos programas (como Mail de iPhone) las cargan solos al llegar, y otros las bloquean.</p>
+          <p style="font-size:0.75rem;color:#6b7280;margin:0.75rem 0 0;">Desde el 10 de diciembre de 2026 ya no se mide quién abre cada correo (privacidad de tus pacientes). Los envíos anteriores muestran su medición aproximada. Cada correo masivo lleva un enlace para darse de baja; quien se da de baja sigue recibiendo los avisos de sus sesiones.</p>
         </div>
       )}
     </div>
