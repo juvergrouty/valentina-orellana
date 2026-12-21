@@ -1020,6 +1020,11 @@ input[type="radio"]    { width: auto; accent-color: #4f5ce8; }
         ✕ No se pudo guardar el cambio de tarifa. El aviso sigue igual: intenta de nuevo.
       </div>
     )}
+    {Astro.url.searchParams.get('error') === 'agenda_revisada' && (
+      <div role="alert" style="background:#fef2f2;color:#991b1b;border-bottom:1px solid #fecaca;padding:0.6rem 1.25rem;font-size:0.85rem;font-weight:600;">
+        ✕ No se pudo guardar «Ya lo revisé». El aviso de posible choque de agenda sigue igual: intenta de nuevo.
+      </div>
+    )}
     {Astro.url.searchParams.get('error')?.startsWith('pago_resuelto_') && (
       <div role="alert" style="background:#fef2f2;color:#991b1b;border-bottom:1px solid #fecaca;padding:0.6rem 1.25rem;font-size:0.85rem;font-weight:600;">
         {Astro.url.searchParams.get('error') === 'pago_resuelto_no_aplica'

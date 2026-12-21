@@ -21,6 +21,8 @@ const UNICOS: Record<string, Unico[]> = {
   // Añadido por t-n-pareja: únicos de 0019 (consent_avisos.consent_id) y 0021 (consent_anexos).
   consent_avisos: [{ cols: ['consent_id'] }],
   consent_anexos: [{ cols: ['consent_id', 'tipo'] }],
+  // 0032 (bajas del correo masivo, 10 dic 2026).
+  preferencias_correo: [{ cols: ['email'] }],
 };
 
 function defaults(t: string, ahora: string): Fila {
@@ -33,6 +35,7 @@ function defaults(t: string, ahora: string): Fila {
     case 'transcriptor_webhooks': return { id: Math.floor(Math.random() * 1e9), recibido_at: ahora, procesado_at: null };
     case 'transcriptor_auditoria': return { id: Math.floor(Math.random() * 1e9), at: ahora, resultado: 'ok' };
     case 'settings': return {};
+    case 'preferencias_correo': return { id: base.id, creado_at: ahora, actualizado_at: ahora, recibe_informativos: true, baja_at: null, baja_origen: null, alta_at: null, rebotado_at: null };
     default: return base;
   }
 }
@@ -101,6 +104,10 @@ class Consulta implements PromiseLike<Resp> {
     this.filtros.push((f) => String(val(f, k) ?? '').toLowerCase() === objetivo);
     return this;
   }
+  like(k: string, patron: string) {
+    const re = new RegExp(`^${patron.split('%').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+    this.filtros.push((f) => val(f, k) !== null && re.test(String(val(f, k)))); return this;
+  }
   in(k: string, v: unknown[]) { this.filtros.push((f) => v.includes(val(f, k))); return this; }
   is(k: string, v: null | boolean) { this.filtros.push((f) => val(f, k) === v); return this; }
   not(k: string, op: string, v: unknown) {
@@ -133,6 +140,7 @@ class Consulta implements PromiseLike<Resp> {
       const x = val(f, col);
       if (op === 'is') return v === 'null' ? x === null : String(x) === v;
       if (op === 'eq') return String(x) === v;
+      if (op === 'neq') return x !== null && String(x) !== v;
       if (op === 'like' || op === 'ilike') return x !== null && comodin(v, op === 'ilike' ? 'i' : '').test(String(x));
       if (op === 'in') return v.replace(/^\(|\)$/g, '').split(',').includes(String(x));
       const c = cmp(x, v);

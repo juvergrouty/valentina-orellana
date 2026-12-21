@@ -11,6 +11,7 @@ import { mismaPersona as mismaPersonaNombre } from '../../lib/mismaPersona';
 import { URL_SII } from '../../lib/impuestos';
 import { ETIQUETA_PAGO_EN_CONSULTA, esPagoEnConsulta } from '../../lib/pagoEnConsulta';
 import { textoPagoPorDevolver } from '../../lib/pagosPorDevolver';
+import { detalleRevisarAgenda, TEXTO_REVISAR } from '../../lib/revisarAgenda';
 import { porAsociarVigentes, sumupConfigurado } from '../../lib/sumup';
 import { avisosEscondidos } from '../../lib/avisosPospuestos';
 import { proximosDelColegio } from '../../lib/calendarioColegio';
@@ -249,7 +250,7 @@ type Tarea = {
 };
 const vuelta = (() => { const u = new URL(Astro.url); for (const k of ['error', 'detail', 'aviso', 'hecho', 'boleta', 'pagado']) u.searchParams.delete(k); return u.pathname + u.search; })();
 const tareas: Tarea[] = [];
-const { cobros, box, comprobanteAlerts, boletaAlerts: boletaAlertsTodas, consentAlerts, rebotes, tarifas, impuestos, pagosPorDevolver, transferenciasPorRevisar, horasLink, banco, sinRut } = avisos;
+const { cobros, box, comprobanteAlerts, boletaAlerts: boletaAlertsTodas, consentAlerts, rebotes, tarifas, impuestos, pagosPorDevolver, transferenciasPorRevisar, horasLink, banco, sinRut, revisarAgenda } = avisos;
 // El aviso de RUT (abajo) reemplaza al rojo «falta el RUT» de la misma sesión: uno solo por sesión.
 const idsSinRut = new Set((sinRut ?? []).map((r) => r.bookingId));
 const boletaAlerts = boletaAlertsTodas.filter((a) => !(idsSinRut.has(a.bookingId) && /rut/i.test(a.message)));
@@ -268,6 +269,23 @@ for (const p of pagosPorDevolver ?? []) {
 }
 if (pagosPorDevolver === null) {
   tareas.push({ clave: ahoraClave, chip: 'revisar', titulo: 'No se pudieron revisar los pagos por devolver', detalle: 'Recarga en un rato.', href: null });
+}
+
+// Reserva tomada con Google Calendar caído o desconectado (10 dic 2026, ver src/lib/revisarAgenda.ts):
+// se vendió igual; Vale revisa que no choque con Encuadrado ni con un bloque suyo, hasta "Ya lo revisé".
+for (const r of revisarAgenda ?? []) {
+  tareas.push({
+    id: `revisaragenda:${r.id}`,
+    clave: ahoraClave, // arriba de la lista y en rojo: es lo primero que hay que mirar
+    chip: TEXTO_REVISAR,
+    titulo: `Revisar choque de agenda: ${r.paciente}, ${cuando(r.fecha, r.hora)}`,
+    detalle: detalleRevisarAgenda(r),
+    href: r.href,
+    accion: { tipo: 'form', action: '/api/admin/agenda-revisada', campos: { id: r.id, redirect: vuelta }, texto: 'Ya lo revisé' },
+  });
+}
+if (revisarAgenda === null) {
+  tareas.push({ clave: ahoraClave, chip: 'revisar', titulo: 'No se pudieron revisar las reservas con posible choque de agenda', detalle: 'Recarga en un rato; mientras, compara la agenda web con Encuadrado.', href: '/admin/agenda' });
 }
 
 for (const c of cobros ?? []) {

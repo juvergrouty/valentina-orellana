@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { supabase } from '../../../lib/supabase';
 import { sendBulkEmail, sendBulkTestEmail } from '../../../lib/email';
 import { textoMasivoAHtml } from '../../../lib/correoMasivo';
+import { prepararDestinatarios } from '../../../lib/bajaCorreo';
 import { rutaInterna } from '../../../lib/rutaInterna';
 import { guardiaPanel, json, leerJson } from '../../../lib/transcriptor/peticion';
 
@@ -56,9 +57,16 @@ export const POST: APIRoute = async (ctx) => {
     // (mismo armado que la vista previa y la prueba: src/lib/correoMasivo.ts).
     const bodyHtml = textoMasivoAHtml(body);
 
-    // Se registra el envío y cada destinatario ANTES de mandar: así cada
-    // correo lleva su imagen invisible de apertura (/api/abierto/<id>.gif,
-    // 14 oct 2026). Si el registro falla, el correo sale igual, sin medición.
+    // Baja (10 dic 2026, hallazgo H3): fuera quien se dio de baja, se quejó de spam o rebota. Cada
+    // correo lleva su enlace de baja firmado y la cabecera de baja en 1 clic (src/lib/bajaCorreo.ts).
+    // Falla cerrado: sin la migración 0032 o sin ADMIN_SECRET no sale nada.
+    const prep = await prepararDestinatarios(recipients.map(r => ({ name: String(r.name ?? ''), email: String(r.email) })));
+    if (!prep.ok) return redirect(dest + '?error=' + (prep.error === 'falta_migracion' ? 'falta_0032' : 'preferencias'));
+    const excluidos = prep.excluidos.baja + prep.excluidos.rebote;
+    if (!prep.enviar.length) return redirect(`${dest}?sent=0&failed=0&excluidos=${excluidos}`);
+
+    // Se registra el envío y cada destinatario ANTES de mandar (quién lo recibió). Ya sin imagen
+    // de apertura: no se mide quién abre (10 dic 2026). Si el registro falla, el correo sale igual.
     const { data: envio, error: envErr } = await supabase.from('bulk_emails' as never)
       .insert({ subject, body, target, sent_count: 0, failed_count: 0 } as never)
       .select('id').single();
@@ -67,15 +75,15 @@ export const POST: APIRoute = async (ctx) => {
     let filas: { id: string; email: string }[] = [];
     if (envioId) {
       const { data: rs, error: rErr } = await supabase.from('bulk_email_recipients' as never)
-        .insert(recipients.map(r => ({ bulk_id: envioId, name: r.name, email: r.email })) as never)
+        .insert(prep.enviar.map(r => ({ bulk_id: envioId, name: r.name, email: r.email })) as never)
         .select('id, email');
       if (rErr) console.error('[comunicaciones] destinatarios:', rErr.message);
       filas = (rs ?? []) as { id: string; email: string }[];
     }
-    const pixelPorCorreo = new Map(filas.map(f => [f.email, f.id]));
+    const idPorCorreo = new Map(filas.map(f => [String(f.email).toLowerCase(), f.id]));
 
     const result = await sendBulkEmail(
-      recipients.map(r => ({ name: r.name, email: r.email as string, pixelId: pixelPorCorreo.get(r.email as string) })),
+      prep.enviar.map(r => ({ name: r.name, email: r.email, token: r.token, id: idPorCorreo.get(r.email) })),
       subject,
       bodyHtml,
     );
@@ -94,7 +102,7 @@ export const POST: APIRoute = async (ctx) => {
       }
     }
 
-    return redirect(`${dest}?sent=${result.sent}&failed=${result.failed}`);
+    return redirect(`${dest}?sent=${result.sent}&failed=${result.failed}&excluidos=${excluidos}`);
   }
 
   return redirect(dest);

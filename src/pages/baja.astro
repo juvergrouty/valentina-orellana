@@ -1,0 +1,107 @@
+---
+export const prerender = false;
+import Layout from '../layouts/BaseLayout.astro';
+import { darDeBaja, leerTokenBaja, volverASuscribir } from '../lib/bajaCorreo';
+
+// Baja del correo masivo a pacientes (10 dic 2026, hallazgo H3). Llega desde el enlace del pie del
+// correo: /baja?t=<token firmado>. El token nunca lleva el correo.
+//
+// 1 clic: al abrir el enlace, la página envía la baja sola (script de abajo). Abrir el link (GET)
+// no da de baja por sí mismo: así los revisores de enlaces de algunos correos (Outlook y otros),
+// que abren los links antes que la persona, no dan de baja a nadie (igual que /recuperar).
+// Sin JavaScript queda un solo botón. Después se puede deshacer ("Volver a recibirlos").
+// GTM no se carga en esta página (BaseLayout.astro): el link lleva el token.
+
+const esPost = Astro.request.method === 'POST';
+let token = Astro.url.searchParams.get('t') ?? '';
+let accion = '';
+if (esPost) {
+  try {
+    const f = await Astro.request.formData();
+    token = f.get('t')?.toString() ?? token;
+    accion = f.get('accion')?.toString() ?? '';
+  } catch { /* formulario ilegible: se trata como enlace no válido */ }
+}
+
+type Estado = 'ejemplo' | 'invalido' | 'pendiente' | 'baja' | 'ya_estaba' | 'alta' | 'error';
+let estado: Estado = 'ejemplo';
+if (token) {
+  if (!leerTokenBaja(token)) estado = 'invalido';
+  else if (!esPost) estado = 'pendiente';
+  else if (accion === 'alta') {
+    const r = await volverASuscribir(token);
+    estado = r.ok ? 'alta' : r.error === 'token' || r.error === 'no_existe' ? 'invalido' : 'error';
+  } else {
+    const r = await darDeBaja(token, 'enlace');
+    estado = r.ok ? (r.yaEstaba ? 'ya_estaba' : 'baja') : r.error === 'token' || r.error === 'no_existe' ? 'invalido' : 'error';
+  }
+}
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+
+const titulo = 'font-family:\'Domine\',serif;font-size:1.5rem;font-weight:500;color:#2C2B28;';
+const texto = 'color:#6B6860;line-height:1.6;margin:1rem 0 2rem;';
+const boton = 'background:#576352;color:white;padding:0.95rem 2rem;border:none;cursor:pointer;font-size:0.8rem;letter-spacing:0.1em;text-transform:uppercase;border-radius:4px;';
+const botonSuave = 'background:transparent;color:#576352;padding:0.75rem 1.5rem;border:1px solid #576352;cursor:pointer;font-size:0.78rem;letter-spacing:0.08em;text-transform:uppercase;border-radius:4px;';
+---
+
+<Layout title="Correos de la consulta" noindex>
+  <div style="max-width:520px;margin:9rem auto 5rem;padding:0 1.5rem;font-family:'Inter',sans-serif;text-align:center;">
+    {estado === 'pendiente' && (
+      <>
+        <h1 style={titulo}>Darte de baja</h1>
+        <p style={texto}>Estamos guardando tu preferencia…</p>
+        <form method="POST" action="/baja" id="form-baja">
+          <input type="hidden" name="t" value={token} />
+          <input type="hidden" name="accion" value="baja" />
+          <button type="submit" style={boton}>Dejar de recibir estos correos</button>
+        </form>
+        <script is:inline>document.getElementById('form-baja').submit();</script>
+      </>
+    )}
+    {(estado === 'baja' || estado === 'ya_estaba') && (
+      <>
+        <h1 style={titulo}>Listo, te diste de baja</h1>
+        <p style={texto}>
+          {estado === 'ya_estaba' ? 'Ya estabas fuera de la lista: no vas a recibir más correos informativos de la consulta.' : 'No vas a recibir más correos informativos de la consulta.'}
+          {' '}Los avisos de tus sesiones (confirmación, pago y recordatorio) te seguirán llegando.
+        </p>
+        <form method="POST" action="/baja">
+          <input type="hidden" name="t" value={token} />
+          <input type="hidden" name="accion" value="alta" />
+          <button type="submit" style={botonSuave}>Fue un error, quiero seguir recibiéndolos</button>
+        </form>
+      </>
+    )}
+    {estado === 'alta' && (
+      <>
+        <h1 style={titulo}>Seguirás recibiendo los correos</h1>
+        <p style={texto}>Volviste a la lista de correos informativos de la consulta. Puedes darte de baja cuando quieras desde el enlace al final de cada correo.</p>
+      </>
+    )}
+    {estado === 'invalido' && (
+      <>
+        <h1 style={titulo}>Este enlace no es válido</h1>
+        <p style={texto}>Puede que se haya copiado incompleto. Usa el enlace del último correo que recibiste o escríbeme y lo hago por ti.</p>
+        <a href="/contacto" style={botonSuave + 'text-decoration:none;display:inline-block;'}>Escribirme</a>
+      </>
+    )}
+    {estado === 'ejemplo' && (
+      <>
+        <h1 style={titulo}>Correos de la consulta</h1>
+        <p style={texto}>Este es un enlace de ejemplo. En cada correo informativo encontrarás tu propio enlace para darte de baja con un clic.</p>
+      </>
+    )}
+    {estado === 'error' && (
+      <>
+        <h1 style={titulo}>No pudimos guardar tu preferencia</h1>
+        <p style={texto}>Fue un problema de nuestro lado. Intenta de nuevo en un rato o escríbeme y lo hago por ti.</p>
+        <form method="POST" action="/baja" style="margin-bottom:1rem;">
+          <input type="hidden" name="t" value={token} />
+          <input type="hidden" name="accion" value="baja" />
+          <button type="submit" style={boton}>Intentar de nuevo</button>
+        </form>
+      </>
+    )}
+  </div>
+</Layout>

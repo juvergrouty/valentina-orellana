@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { agregarRebote } from '../../../lib/rebotes';
+import { registrarEventoCorreo } from '../../../lib/bajaCorreo';
 import { secreto as leerSecreto } from '../../../lib/secretos';
 import { logError, logWarn } from '../../../lib/logger';
 
@@ -59,6 +60,19 @@ export const POST: APIRoute = async ({ request }) => {
         return new Response('Error', { status: 500 }); // Resend reintenta
       }
       await logWarn('correo/rebote', 'Un correo rebotó', { correo, asunto: evento.data?.subject });
+      // Queda fuera del correo masivo aunque Vale apriete "Listo" en el aviso (bajaCorreo.ts, 10 dic 2026).
+      await registrarEventoCorreo(correo, 'rebote');
+    }
+  }
+
+  // complained: la persona marcó el correo como spam. Sale del correo masivo (no de los avisos de sus
+  // sesiones). Requiere activar el evento "email.complained" en el webhook de Resend.
+  if (evento.type === 'email.complained') {
+    for (const d of ([] as string[]).concat(evento.data?.to ?? [])) {
+      const correo = String(d).replace(/^.*<([^>]+)>.*$/, '$1').trim().toLowerCase();
+      if (!correo.includes('@')) continue;
+      await registrarEventoCorreo(correo, 'queja');
+      await logWarn('correo/queja', 'Una persona marcó un correo como spam: queda fuera del correo masivo', { asunto: evento.data?.subject });
     }
   }
   return new Response('ok');

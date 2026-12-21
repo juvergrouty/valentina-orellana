@@ -18,6 +18,7 @@ import { asuntoAnulacion, htmlAnulacion, textoAnulacion, type DatosAnulacion } f
 import { cierreFirmaHtml, LOGO_HEADER_HTML, FIRMA_GMAIL, REGISTRO_SUPERINTENDENCIA_HTML } from './firmaCorreo';
 import { correoSeguimiento, correoTextoPlano, REGLAS_PAGO_4P, type Paso, type DatosTexto } from './seguimientos/textos';
 import { asuntoPrueba, htmlCorreoMasivo } from './correoMasivo';
+import { cabecerasBaja, urlPaginaBaja } from './bajaCorreo';
 import { bloqueEntrarSesion, enlacePacienteSesion, enlaceValeSesion, filaEnlaceVale, meetDeNotas, normalizarMeet } from './enlaceSesion';
 
 // Inicialización perezosa — no falla si la key no está configurada
@@ -874,8 +875,9 @@ export async function sendBoletaEmail(opts: {
 export interface BulkEmailResult { sent: number; failed: number; skipped: number; enviados?: string[]; }
 
 export async function sendBulkEmail(
-  // pixelId: registro del destinatario para medir la apertura (14 oct 2026).
-  recipients: { name: string; email: string; pixelId?: string }[],
+  // token: enlace de baja firmado de esa persona (bajaCorreo.ts, 10 dic 2026). Sin token no se envía.
+  // id: registro del destinatario en bulk_email_recipients (para marcar "enviado").
+  recipients: { name: string; email: string; token: string; id?: string }[],
   subject: string,
   bodyHtml: string,
 ): Promise<BulkEmailResult> {
@@ -886,13 +888,14 @@ export async function sendBulkEmail(
   const enviados: string[] = [];
 
   for (const r of recipients) {
-    if (!r.email) { skipped++; continue; }
-    // Mismo armado que la vista previa y el correo de prueba (src/lib/correoMasivo.ts).
-    const html = htmlCorreoMasivo({ nombre: r.name, cuerpoHtml: bodyHtml, pixelId: r.pixelId });
+    if (!r.email || !r.token) { skipped++; continue; }
+    // Mismo armado que la vista previa y el correo de prueba (src/lib/correoMasivo.ts), con su enlace de baja.
+    const html = htmlCorreoMasivo({ nombre: r.name, cuerpoHtml: bodyHtml, urlBaja: urlPaginaBaja(r.token) });
     try {
-      const res = await client.emails.send({ from: FROM, to: r.email, replyTo: PATIENT_REPLY_TO, subject, html });
+      // List-Unsubscribe + List-Unsubscribe-Post: baja en 1 clic desde Gmail, Yahoo y Apple Mail.
+      const res = await client.emails.send({ from: FROM, to: r.email, replyTo: PATIENT_REPLY_TO, subject, html, headers: cabecerasBaja(r.token) });
       if (res.error) { failed++; console.error('[email] bulk:', res.error); }
-      else { sent++; enviados.push(r.pixelId ?? ''); }
+      else { sent++; enviados.push(r.id ?? ''); }
     } catch (e) {
       failed++;
       console.error('[email] bulk exception:', e);
@@ -906,7 +909,7 @@ export async function sendBulkEmail(
  * "Enviarme una prueba" del correo masivo (pedido de Vale, 19 oct 2026): el MISMO correo que recibirán
  * las pacientes, con asunto "[Prueba] …", SOLO al correo de avisos de Vale (setting `notification_email`,
  * o su correo de respaldo). No recibe destinatario a propósito: no hay forma de mandarlo a otra persona.
- * No cuenta como envío masivo (no se registra en bulk_emails) y no lleva píxel de apertura.
+ * No cuenta como envío masivo (no se registra en bulk_emails). Lleva el pie de baja con un enlace de ejemplo.
  */
 export async function sendBulkTestEmail(opts: { nombre: string; subject: string; bodyHtml: string }): Promise<{ sent: boolean; to?: string; reason?: string }> {
   const { data: notifRow } = await supabase.from('settings').select('value').eq('key', 'notification_email').maybeSingle();
