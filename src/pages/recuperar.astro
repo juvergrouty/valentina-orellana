@@ -5,7 +5,8 @@ import { supabase } from '../lib/supabase';
 import { createPaymentOrder, FLOW_URLS, PUBLIC_PAY_TIMEOUT_SECONDS } from '../lib/flow';
 import { hoursUntilSessionCL } from '../lib/dateUtils';
 import { tagBookingsWithPaymentToken } from '../lib/debt';
-import { horaDisponible } from '../lib/disponibilidad';
+import { revisarHora, type EstadoGoogleConsulta } from '../lib/disponibilidad';
+import { marcarRevisarAgenda } from '../lib/revisarAgenda';
 
 // ── Recuperar una reserva liberada automáticamente por falta de pago ─────────
 // El paciente llega aquí desde el botón "Pagar y mantener mi hora" del correo
@@ -64,11 +65,12 @@ if (token) {
         .neq('id', booking.id)
         .limit(1)
         .maybeSingle();
-      const libre = conflict ? false : await horaDisponible({
+      let googleAlRecuperar: EstadoGoogleConsulta | null = null;
+      const libre = conflict ? false : await revisarHora({
         date: booking.session_date, time: booking.session_time, serviceId: booking.service_id,
         duration: booking.duration_min, excluirIds: [booking.id],
         modality: String(booking.session_type ?? '').includes('online') ? 'online' : 'presencial',
-      });
+      }).then((r) => { googleAlRecuperar = r.google; return r.libre; });
 
       if (!libre) {
         outcome = 'taken';
@@ -92,6 +94,8 @@ if (token) {
         if (reactErr || !reactivated) {
           outcome = 'taken'; // alguien ganó la carrera (otro clic, u otra reserva tomó el cupo justo ahora)
         } else {
+          // Google Calendar no se pudo leer: queda por revisar (revisarAgenda.ts, 10 dic 2026).
+          await marcarRevisarAgenda(reactivated.id, googleAlRecuperar, 'recuperar');
           try {
             const { data: settingsRows } = await supabase.from('settings').select('key, value').in('key', ['flow_env', 'flow_enabled']);
             const cfg: Record<string, string> = {};
