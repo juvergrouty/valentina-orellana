@@ -197,8 +197,6 @@ def main():
         if not a.permitir_zoom:
             rows.append(("Encuadre que ella grabó, sin zoom ni recorte de altura", visible >= 0.97,
                          f"se ve el {visible*100:.0f} % de la altura grabada"))
-        cv_f = np.std(fws) / np.mean(fws)
-        cv_o = np.std(ofw) / np.mean(ofw)
         def smooth(seq):
             """Mediana de 3 muestras: quita detecciones falsas de un solo cuadro (cara medida al doble)."""
             out = []
@@ -207,6 +205,9 @@ def main():
                 out.append((t, float(np.median(win))))
             return out
         ffw, ofw_t = smooth(ffw), smooth(ofw_t)
+        sf_w, so_w = [w for _, w in ffw], [w for _, w in ofw_t]
+        cv_f = np.std(sf_w) / np.mean(sf_w)
+        cv_o = np.std(so_w) / np.mean(so_w)
         def njumps(seq): return sum(1 for (t1, w1), (t2, w2) in zip(seq, seq[1:]) if t2 - t1 <= 0.6 and abs(w2 - w1) / w1 > 0.15)
         jumps, jo = njumps(ffw), njumps(ofw_t)
         rows.append(("Sin acercamientos alternados (punch-ins)", jumps <= jo + 1 and cv_f <= cv_o + 0.06,
