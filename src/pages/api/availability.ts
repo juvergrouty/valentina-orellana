@@ -21,6 +21,7 @@ export const GET: APIRoute = async ({ url }) => {
     modality:  url.searchParams.get('modality'),
   });
   const status = 'error' in r ? r.status : 200;
-  const body = 'error' in r ? { error: r.error } : r;
+  // El estado de Google Calendar es interno (ver revisarAgenda.ts): no sale en la respuesta pública.
+  const body = 'error' in r ? { error: r.error } : { slots: r.slots, ...(r.blocked ? { blocked: true } : {}) };
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 };

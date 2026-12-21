@@ -10,7 +10,8 @@ import { ADMIN_EMAIL_FALLBACK } from '../../lib/email';
 import { hoursUntilSessionCL } from '../../lib/dateUtils';
 import { expireStaleBookings } from '../../lib/expireBooking';
 import { tagBookingsWithPaymentToken } from '../../lib/debt';
-import { horaDisponible } from '../../lib/disponibilidad';
+import { revisarHora } from '../../lib/disponibilidad';
+import { marcarRevisarAgenda } from '../../lib/revisarAgenda';
 import { limpiarRut, rutValido, RUT_EXTRANJERO_SII, TIPOS_DOCUMENTO } from '../../lib/rut';
 import { limpiarOrigen } from '../../lib/origen';
 
@@ -325,7 +326,9 @@ async function handleBooking(request: Request) {
   // horario del servicio, horas extra/quitadas, bloqueos, Google Calendar,
   // descanso entre sesiones y cruces con otras reservas). Antes solo se
   // revisaba que no hubiera otra reserva a la misma hora exacta.
-  const libre = await horaDisponible({
+  // Si Google Calendar no se pudo leer, la hora se vende igual (decisión de Vale,
+  // 10 dic 2026) y la reserva queda marcada para revisar (ver revisarAgenda.ts).
+  const { libre, google: googleAlReservar } = await revisarHora({
         date: session_date, time: session_time, serviceId: service_id,
         duration: durationMin, modality: modality_choice, excluirIds: liberables,
   });
@@ -419,6 +422,7 @@ async function handleBooking(request: Request) {
     booking = bookingData;
   // Cuenta para el límite de reservas por conexión (ver arriba).
   await logInfo('bookings/creada', `Reserva creada para el ${session_date} a las ${session_time}`, { ip, bookingId: booking.id });
+  await marcarRevisarAgenda(booking.id, googleAlReservar, 'agenda');
 
   // Guardar al paciente ni bien llena el formulario, no solo cuando paga — así
   // su nombre/correo/teléfono/RUT quedan en la ficha aunque abandone antes de

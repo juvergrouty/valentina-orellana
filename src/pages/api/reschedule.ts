@@ -5,7 +5,8 @@ import { rescheduleBookingInCalendar } from '../../lib/syncCalendar';
 import { hoursUntilSessionCL } from '../../lib/dateUtils';
 import { quitarLineasNotas } from '../../lib/apigateway';
 import { claveReagendarValida, REAGENDAR_TEXTO } from '../../lib/rescheduleLink';
-import { horaDisponible } from '../../lib/disponibilidad';
+import { revisarHora, type EstadoGoogleConsulta } from '../../lib/disponibilidad';
+import { marcarRevisarAgenda } from '../../lib/revisarAgenda';
 
 export const prerender = false;
 
@@ -49,11 +50,12 @@ export const POST: APIRoute = async ({ request }) => {
   // ocupada (puede moverla a una hora que se cruce con la actual).
   const modalidad = String(booking.session_type ?? '').includes('online') ? 'online' : 'presencial';
   let libre: boolean | null = null;
+  let googleAlReagendar: EstadoGoogleConsulta | null = null;
   try {
-    libre = await horaDisponible({
+    ({ libre, google: googleAlReagendar } = await revisarHora({
       date: session_date, time: session_time, serviceId: booking.service_id,
       duration: booking.duration_min, modality: modalidad, excluirIds: [bookingId],
-    });
+    }));
   } catch { libre = null; }
   if (libre === null) return json({ error: 'No se pudo comprobar la disponibilidad. Intenta de nuevo.' }, 503);
   if (!libre) return json({ error: 'Ese horario no está disponible. Por favor elige otro.' }, 409);
@@ -101,6 +103,8 @@ export const POST: APIRoute = async ({ request }) => {
     const ocupado = updErr.code === '23505' || updErr.code === '23P01'; // misma hora o se cruza con otra
     return json({ error: ocupado ? 'Ese horario se acaba de ocupar. Por favor elige otro, o escríbeme por WhatsApp y te ayudo a encontrar uno.' : 'No se pudo guardar el cambio. Intenta de nuevo.' }, ocupado ? 409 : 500);
   }
+  // Google Calendar no se pudo leer: la hora nueva queda por revisar (revisarAgenda.ts, 10 dic 2026).
+  await marcarRevisarAgenda(bookingId, googleAlReagendar, 'reagendar');
   // Nueva fecha: se borran las marcas de recordatorio para que llegue uno nuevo.
   await quitarLineasNotas(bookingId, ['RecordatorioEnviado', 'RecordatorioWhatsAppEnviado']);
 
