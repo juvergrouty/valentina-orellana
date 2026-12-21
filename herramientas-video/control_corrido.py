@@ -199,6 +199,14 @@ def main():
                          f"se ve el {visible*100:.0f} % de la altura grabada"))
         cv_f = np.std(fws) / np.mean(fws)
         cv_o = np.std(ofw) / np.mean(ofw)
+        def smooth(seq):
+            """Mediana de 3 muestras: quita detecciones falsas de un solo cuadro (cara medida al doble)."""
+            out = []
+            for i, (t, w) in enumerate(seq):
+                win = [x[1] for x in seq[max(0, i - 1):i + 2]]
+                out.append((t, float(np.median(win))))
+            return out
+        ffw, ofw_t = smooth(ffw), smooth(ofw_t)
         def njumps(seq): return sum(1 for (t1, w1), (t2, w2) in zip(seq, seq[1:]) if t2 - t1 <= 0.6 and abs(w2 - w1) / w1 > 0.15)
         jumps, jo = njumps(ffw), njumps(ofw_t)
         rows.append(("Sin acercamientos alternados (punch-ins)", jumps <= jo + 1 and cv_f <= cv_o + 0.06,
