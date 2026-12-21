@@ -19,6 +19,8 @@ function secretoValido(auth: string | null, secret: string | undefined): boolean
 
 // Marcador que se guarda en bookings.notes para no reenviar la misma sesión.
 const MARKER = 'ReseñaSolicitada';
+// Decisión de Vale (15 dic 2026): sin solicitud de reseña automática.
+const RESENA_AUTOMATICA_APAGADA = true;
 // Correo de evaluación (opt-in por reserva, sección "Comunicaciones al paciente"
 // del panel Agendar hora) — independiente de la solicitud de reseña de Google.
 const EVAL_MARKER = 'EvaluacionEnviada';
@@ -111,6 +113,10 @@ export const GET: APIRoute = async ({ request }) => {
     let liveNotes = b.notes ?? '';
 
     doReview: {
+      // 15 dic 2026: Vale pide la reseña ella misma, en persona y al alta.
+      // La web ya no manda la solicitud de reseña automática. El correo de
+      // evaluación (opt-in, más abajo) sigue igual.
+      if (RESENA_AUTOMATICA_APAGADA) { skipped++; break doReview; }
       if (!alreadyEnded) { skipped++; break doReview; }
       if (liveNotes.includes(MARKER)) { skipped++; break doReview; }        // ya enviada
       if (resenaPedida.has(String(b.patient_email).toLowerCase())) { skipped++; break doReview; } // ya se le pidió antes
