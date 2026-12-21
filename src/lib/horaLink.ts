@@ -14,7 +14,8 @@ import { randomBytes } from 'node:crypto';
 import { supabase } from './supabase';
 import { logError, logInfo, logWarn } from './logger';
 import { normalizarTelefono } from './contacto';
-import { chocaConOtraSesion, horaDisponible } from './disponibilidad';
+import { chocaConOtraSesion, revisarHora, type EstadoGoogleConsulta } from './disponibilidad';
+import { marcarRevisarAgenda } from './revisarAgenda';
 import { syncBookingToCalendar, deleteBookingFromCalendar } from './syncCalendar';
 import { upsertPatientFromBooking } from './patients';
 import { agregarLineaNotas, cambiarNotas, folioVigente } from './apigateway';
@@ -134,9 +135,13 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
 
   // ── ¿Está libre? ──
   const soloLibres = input.soloHorasLibres ?? origen !== 'panel';
+  // Desde el panel Vale elige la hora mirando su calendario: no se marca. Desde el asistente sí
+  // (si Google Calendar no se pudo leer, queda "revisar: posible choque de agenda", revisarAgenda.ts).
+  let googleAlCrear: EstadoGoogleConsulta | null = 'ok';
   if (soloLibres) {
-    const libre = await horaDisponible({ date: input.fecha, time: hora, serviceId: svc.id, modality: modalidad, duration: durMin });
-    if (libre === false) return { ok: false, error: 'Esa hora ya no está disponible.', codigo: 'no_disponible' };
+    const r = await revisarHora({ date: input.fecha, time: hora, serviceId: svc.id, modality: modalidad, duration: durMin });
+    if (r.libre === false) return { ok: false, error: 'Esa hora ya no está disponible.', codigo: 'no_disponible' };
+    googleAlCrear = r.google;
   }
   const choca = await chocaConOtraSesion(input.fecha, hora, durMin);
   const cruceAceptado = !!choca && origen === 'panel' && input.permitirCruce === true;
@@ -192,6 +197,7 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
     return { ok: false, error: 'No se pudo guardar la reserva. Intenta de nuevo.', codigo: 'base_de_datos' };
   }
 
+  if (origen !== 'panel') await marcarRevisarAgenda(String(b.id), googleAlCrear, `hora-link/${origen}`);
   // Evento en Google Calendar ya (rojo "Por pagar", sin invitar hasta que pague), como el link de pago del panel.
   try { await syncBookingToCalendar(b, { unpaid: true, invite: false }); } catch (e) { console.error('[horaLink] calendario:', e); }
   // Con correo: ficha desde ya (la página /pagar, la boleta y el consentimiento la usan). Sin correo no hay ficha

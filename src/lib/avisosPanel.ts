@@ -16,6 +16,7 @@ import { avisosPagosPorDevolver, type PagoPorDevolver } from './pagosPorDevolver
 import { avisosHoraLink, type AvisoHora } from './horaLink';
 import { sesionesSinRut, type SinRut } from './rutFaltante';
 import { transferenciasEsperandoBanco, gmailConectado } from './gmailBanco';
+import { avisosRevisarAgenda, type AvisoRevisarAgenda } from './revisarAgenda';
 
 // Transferencias que esperan el correo del banco (22 nov 2026, gmailBanco.ts): estado por comprobante.
 export type EstadoBanco = { gmail: boolean; porComprobante: Record<string, 'buscando' | 'dudoso' | 'no'> };
@@ -161,6 +162,9 @@ export type AvisosPanel = {
   sinRut: SinRut[] | null;
   // Asistente de WhatsApp (22 nov 2026): chats con riesgo o que pasaron a Vale, hasta "Ya lo vi".
   chatsAsistente: ChatAsistente[];
+  // Reservas tomadas con Google Calendar caído o desconectado: "revisar: posible choque de agenda",
+  // hasta "Ya lo revisé" (10 dic 2026, revisarAgenda.ts). null = no se pudo revisar.
+  revisarAgenda: AvisoRevisarAgenda[] | null;
 };
 export type ChatAsistente = { id: string; nombre: string | null; telefono: string; estado: string; motivo: string | null };
 
@@ -178,7 +182,7 @@ export async function cargarAvisosPanel(origen: string, tiempos?: Record<string,
     const t0 = Date.now();
     return p.finally(() => { if (tiempos) tiempos[nombre] = Date.now() - t0; });
   };
-  const [newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, , cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente] = await Promise.all([
+  const [newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, , cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente, revisarAgenda] = await Promise.all([
     // Errores nuevos desde la última visita a /admin/logs (pedido explícito de
     // Valentina, 24 sep 2026: "queda visible en /admin/logs" no sirve si nadie mira).
     medir('errores', contarErroresNuevos().catch(() => 0)),
@@ -222,6 +226,7 @@ export async function cargarAvisosPanel(origen: string, tiempos?: Record<string,
     medir('banco', estadoBanco().catch((): EstadoBanco | null => null)),
     medir('sinRut', sesionesSinRut().catch((): SinRut[] | null => null)),
     medir('asistente', chatsAsistenteSinVer().catch((): ChatAsistente[] => [])),
+    medir('revisarAgenda', avisosRevisarAgenda().catch((): AvisoRevisarAgenda[] | null => null)),
   ]);
-  return { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente };
+  return { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente, revisarAgenda };
 }

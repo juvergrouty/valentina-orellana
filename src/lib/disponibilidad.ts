@@ -22,8 +22,14 @@ export interface ConsultaDisponibilidad {
   sinAnticipacion?: boolean;    // no aplicar el margen de 60 min para hoy (pago ya hecho)
 }
 
+// Estado de Google Calendar en ESTA consulta (decisión de Vale, 10 dic 2026, hallazgo H2):
+// 'ok' = se leyeron sus horas ocupadas; 'desconectado' = no hay conexión con Google;
+// 'fallando' = Google no respondió. Sin 'ok' la hora se vende igual, pero la reserva
+// queda marcada para revisar (ver src/lib/revisarAgenda.ts).
+export type EstadoGoogleConsulta = 'ok' | 'desconectado' | 'fallando';
+
 export type ResultadoDisponibilidad =
-  | { slots: string[]; blocked?: boolean }
+  | { slots: string[]; blocked?: boolean; google?: EstadoGoogleConsulta }
   | { error: string; status: number };
 
 const MAX_DIAS_ADELANTE = 365; // tope duro aunque el servicio no tenga "días visibles"
@@ -129,6 +135,7 @@ export async function calcularDisponibilidad(c: ConsultaDisponibilidad): Promise
   // Google no responde, no se bloquea nada (se registra el error) para no
   // dejar la agenda vacía por una falla externa.
   let busyRanges: { from: number; to: number }[] = [];
+  let google: EstadoGoogleConsulta = 'desconectado';
   try {
     const auth = await getValidAccessToken();
     if (auth) {
@@ -142,13 +149,15 @@ export async function calcularDisponibilidad(c: ConsultaDisponibilidad): Promise
         const to   = Math.min(24 * 60, (nowCL(new Date(b.end)).getTime() - inicioDia) / 60000);
         if (to > from) busyRanges.push({ from, to });
       }
+      google = 'ok';
     }
   } catch (e) {
+    google = 'fallando';
     await logError('availability/google', 'No se pudieron leer los horarios ocupados de Google Calendar (se muestran las horas igual)', { date: dateParam, error: e instanceof Error ? e.message : String(e) });
     busyRanges = [];
   }
 
-  if (blockRanges.some(r => r.from === 0 && r.to === 24 * 60)) return { slots: [], blocked: true };
+  if (blockRanges.some(r => r.from === 0 && r.to === 24 * 60)) return { slots: [], blocked: true, google };
 
   // Límite "días visibles hacia el futuro" del servicio
   const svcWindow = (svcCfg as { booking_window_days?: number } | null)?.booking_window_days;
@@ -236,14 +245,20 @@ export async function calcularDisponibilidad(c: ConsultaDisponibilidad): Promise
 
   // Sin service_id se juntan las horas de todos los servicios y la misma hora
   // venía repetida (ej. "12:00" seis veces). Se deja una sola, en orden (8 oct 2026).
-  return { slots: [...new Set(available)].sort() };
+  return { slots: [...new Set(available)].sort(), google };
 }
 
 /** ¿Esa hora exacta está disponible? null = no se pudo comprobar (error de base de datos). */
 export async function horaDisponible(c: ConsultaDisponibilidad & { time: string }): Promise<boolean | null> {
+  return (await revisarHora(c)).libre;
+}
+
+/** Igual que horaDisponible, más el estado de Google Calendar en esa misma consulta.
+ *  google = null si no se llegó a consultar (error de base de datos o fecha inválida). */
+export async function revisarHora(c: ConsultaDisponibilidad & { time: string }): Promise<{ libre: boolean | null; google: EstadoGoogleConsulta | null }> {
   const r = await calcularDisponibilidad(c);
-  if ('error' in r) return null;
-  return r.slots.includes(c.time.slice(0, 5));
+  if ('error' in r) return { libre: null, google: null };
+  return { libre: r.slots.includes(c.time.slice(0, 5)), google: r.google ?? null };
 }
 
 /** ¿Una sesión en esa fecha/hora/duración se cruza con otra sesión existente?

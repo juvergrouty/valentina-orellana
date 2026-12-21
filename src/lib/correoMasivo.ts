@@ -19,18 +19,29 @@ export function textoMasivoAHtml(texto: string): string {
     .replace(/\r\n?/g, '\n').replace(/\n/g, '<br>');
 }
 
-/** HTML completo de UN correo masivo: logo, "Hola <nombre>,", el texto, "Un saludo," + firma (+ píxel de apertura). */
-export function htmlCorreoMasivo(opts: { nombre: string; cuerpoHtml: string; pixelId?: string }): string {
-  const pixel = opts.pixelId && /^[\w-]{1,64}$/.test(opts.pixelId)
-    ? `<img src="https://www.valentinaorellana.cl/api/abierto/${opts.pixelId}.gif" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;" />`
-    : '';
+// Enlace de baja de ejemplo (vista previa y "Enviarme una prueba"): la página /baja sin token
+// explica que es un ejemplo. El envío real pasa el enlace firmado de cada persona (bajaCorreo.ts).
+export const URL_BAJA_EJEMPLO = 'https://www.valentinaorellana.cl/baja';
+
+/** Pie con la baja (10 dic 2026, hallazgo H3). Solo en el correo masivo: los correos de la atención no lo llevan. */
+export function pieBajaHtml(urlBaja: string): string {
+  const url = /^https:\/\/www\.valentinaorellana\.cl\/baja(\?t=[\w.%-]{1,200})?$/.test(urlBaja) ? urlBaja : URL_BAJA_EJEMPLO;
+  return `<p style="font-size:0.75rem;line-height:1.6;color:#8A867E;margin-top:2rem;border-top:1px solid #E8E2DA;padding-top:1rem;">`
+    + `Recibes este correo porque eres paciente de la consulta. Si prefieres no recibir más correos como este, `
+    + `<a href="${url}" style="color:#6B6860;text-decoration:underline;">date de baja con un clic</a>. `
+    + `Los avisos de tus sesiones (confirmación, pago y recordatorio) te seguirán llegando.</p>`;
+}
+
+/** HTML completo de UN correo masivo: logo, "Hola <nombre>,", el texto, "Un saludo," + firma y el pie de baja.
+ *  Sin imagen de apertura desde el 10 dic 2026 (hallazgo H3: no se mide por persona). */
+export function htmlCorreoMasivo(opts: { nombre: string; cuerpoHtml: string; urlBaja?: string }): string {
   return `
       <div style="font-family:'Inter',sans-serif;max-width:560px;margin:0 auto;padding:2rem;color:#1A1A18;background:#FAF7F4;">
         ${LOGO_HEADER_HTML}
         <p style="font-size:0.9rem;color:#6B6860;margin-bottom:1.5rem;">Hola ${escapeHtml(opts.nombre)},</p>
         <div style="font-size:0.92rem;line-height:1.7;color:#1A1A18;">${opts.cuerpoHtml}</div>
         ${cierreFirmaHtml({ registro: true })}
-        ${pixel}
+        ${pieBajaHtml(opts.urlBaja ?? URL_BAJA_EJEMPLO)}
       </div>`;
 }
 
