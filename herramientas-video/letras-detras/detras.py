@@ -64,14 +64,14 @@ def ubicar(f, oculto):
     for tam in range(f.get("tam", 190), TAM_MIN - 1, -10):
         for base in range(coronilla + 40, 300, -4):
             g = {**f, "tam": tam, "base": base}
-            if peor(g)[1] > TAPADO_MAX:
-                continue
             try:
-                dibujar(g)
-                return g
+                dibujar(g)          # primero: si no cabe en el ancho, letras() recibiría una máscara vacía
             except NoCabe as e:
                 motivo = str(e)
                 break
+            if peor(g)[1] > TAPADO_MAX:
+                continue
+            return g
     raise NoCabe(f"{motivo}. La coronilla está en y {coronilla}: con letras conviene "
                  "entre 500 y 560 (encuadre un poco más abierto). Si no, quitar la línea chica o poner una palabra corta al costado con «x».")
 
