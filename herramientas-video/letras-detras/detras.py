@@ -6,6 +6,7 @@ Opcionales por frase: "tam" (tamaño máximo, por defecto 190), "base", "x" (cen
 "color" («crema» o «verde»).
 Estilo por defecto, elegido por Vale el 23 dic: crema con sombra suave. Si el brillo de la pared pasa de 225 usa verde,
 porque ahí el crema casi no se lee (probado en Cinco minutos). Cada línea parte con mayúscula, aunque venga en minúscula.
+Si es el gancho del inicio, "entra": 0: se ve desde el primer cuadro (sirve de portada). Dejar 3 a 3,5 s.
 
 La altura la calcula solo: la palabra queda lo más baja posible sin que la cabeza tape más del 20 % de la altura de
 ninguna letra en toda la aparición. Si no cabe, achica la letra hasta 110; si tampoco, se detiene y dice qué cambiar.
@@ -20,7 +21,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from letras import AQUI, H, TAPADO_MAX, W, NoCabe, con_mayuscula, dibujar, letras, tapado
+from letras import AQUI, H, TAPADO_MAX, W, NoCabe, con_mayuscula, dibujar, letras, sombrear, tapado
 
 COLOR = {"crema": (225, 247, 255), "verde": (31, 41, 34)}   # BGR
 TAM_MIN = 110
@@ -94,8 +95,8 @@ def main():
         except NoCabe as e:
             sys.exit(f"NO SE PUEDE: {e}")
         letra = dibujar(f)
-        sombra = cv2.resize(cv2.GaussianBlur(cv2.resize(letra, (W // 4, H // 4), interpolation=cv2.INTER_AREA), (0, 0), 3.5), (W, H))
-        ys = np.where(sombra.any(1))[0]
+        sombra = sombrear(f)
+        ys = np.where((sombra | letra).any(1))[0]
         capas.append((letra, sombra, slice(ys[0], ys[-1] + 1)))
 
     cap, n = cv2.VideoCapture(a.video), 0
@@ -115,12 +116,12 @@ def main():
             if "color" not in f:
                 pared = im[ys][(letra[ys] > 0) & (al < .02)].mean()
                 f["color"] = "verde" if pared > 225 else "crema"
-            op = min(1, (t - f["entra"]) / .15, (f["sale"] - t) / .3)
+            op = min(1, (t - f["entra"]) / .15 if f["entra"] > 0 else 1, (f["sale"] - t) / .2)
             libre = (1 - al)[..., None] * op / 255
             z = im[ys].astype(np.float32)
             if f["color"] == "crema":
-                s = sombra[ys][..., None] * libre * .7
-                z = z * (1 - s) + np.array([40, 45, 40]) * s
+                s = sombra[ys][..., None] * libre
+                z = z * (1 - s) + np.array(COLOR["verde"]) * s
             m = letra[ys][..., None] * libre
             im[ys] = (z * (1 - m) + np.array(COLOR[f["color"]]) * m).astype(np.uint8)
         out.stdin.write(im.tobytes())

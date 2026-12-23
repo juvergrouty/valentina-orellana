@@ -48,6 +48,16 @@ def dibujar(f):
     return np.asarray(im)
 
 
+def sombrear(f):
+    """Sombra del estilo crema (0-255): compacta en la palabra grande y más marcada en la línea chica, que es la que menos se lee.
+    Ajustada el 23 dic con la auditoría de ChatGPT, que veía una aureola gris en la anterior (desenfoque 14 al 70 %)."""
+    grande = dibujar({**f, "chica": ""})
+    s = cv2.GaussianBlur(grande, (0, 0), 9).astype(np.float32) * .6
+    if f.get("chica"):
+        s = np.maximum(s, cv2.GaussianBlur(cv2.subtract(dibujar(f), grande), (0, 0), 6).astype(np.float32) * .85)
+    return np.roll(s, 3, axis=0).astype(np.uint8)
+
+
 def letras(f):
     """[(letra, y0, y1, x0, x1, máscara)] de la palabra grande, una por una."""
     g, _ = _fuentes(f)
