@@ -20,6 +20,16 @@ def _fuentes(f):
     return g, ImageFont.truetype(os.path.join(AQUI, "Inter-Medium.otf"), 52)
 
 
+def con_mayuscula(f):
+    """Cada línea parte con mayúscula (regla de Vale, 9 y 23 dic): «Después de / Separarte»."""
+    f = dict(f)
+    for k in ("chica", "grande"):
+        i = next((i for i, c in enumerate(f.get(k) or "") if c.isalnum()), None)
+        if i is not None:
+            f[k] = f[k][:i] + f[k][i].upper() + f[k][i + 1:]
+    return f
+
+
 def dibujar(f):
     """Devuelve la máscara de la frase (0-255) y revisa que quepa en la zona segura."""
     im = Image.new("L", (W, H), 0)

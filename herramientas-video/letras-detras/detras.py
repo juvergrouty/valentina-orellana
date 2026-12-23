@@ -3,7 +3,9 @@
 Uso: python3 detras.py video.mp4 salida.mp4 --frases frases.json [--hasta s]
 frases.json: [{"chica": "3 cosas", "grande": "prácticas", "entra": 1.2, "sale": 4.8}]
 Opcionales por frase: "tam" (tamaño máximo, por defecto 190), "base", "x" (centro, por defecto 500) y
-"color" («crema» o «verde»; sin él lo elige según el brillo de la pared: verde sobre 225).
+"color" («crema» o «verde»).
+Estilo por defecto, elegido por Vale el 23 dic: crema con sombra suave. Si el brillo de la pared pasa de 225 usa verde,
+porque ahí el crema casi no se lee (probado en Cinco minutos). Cada línea parte con mayúscula, aunque venga en minúscula.
 
 La altura la calcula solo: la palabra queda lo más baja posible sin que la cabeza tape más del 20 % de la altura de
 ninguna letra en toda la aparición. Si no cabe, achica la letra hasta 110; si tampoco, se detiene y dice qué cambiar.
@@ -18,7 +20,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from letras import AQUI, H, TAPADO_MAX, W, NoCabe, dibujar, letras, tapado
+from letras import AQUI, H, TAPADO_MAX, W, NoCabe, con_mayuscula, dibujar, letras, tapado
 
 COLOR = {"crema": (225, 247, 255), "verde": (31, 41, 34)}   # BGR
 TAM_MIN = 110
@@ -80,7 +82,7 @@ def main():
     p.add_argument("--frases", required=True)
     p.add_argument("--hasta", type=float, default=1e9, help="para una prueba corta")
     a = p.parse_args()
-    frases = json.load(open(a.frases, encoding="utf-8"))
+    frases = [con_mayuscula(f) for f in json.load(open(a.frases, encoding="utf-8"))]
     fps, mascaras = leer_mascaras(a.video, frases, a.hasta)
     capas = []
     for i, f in enumerate(frases):
