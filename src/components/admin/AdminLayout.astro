@@ -58,7 +58,7 @@ const fmtSesion = (d: string | null) => d ? d.split('-').reverse().join('-') : '
 // funciona pasó a "En pausa (proyectos futuros)" dentro de Más (no se borró ninguna página).
 // Cada opción se marca también en sus páginas hijas (ej. Pagos en Deudas y Por cobrar).
 const SECCIONES: Record<string, string[]> = {
-  '/admin':           ['/admin'],
+  '/admin':           ['/admin', '/admin/orden'],
   '/admin/agenda':    ['/admin/agenda', '/admin/agenda-dia', '/admin/horarios', '/admin/bloqueos', '/admin/calendario'],
   '/admin/pacientes': ['/admin/pacientes'],
   '/admin/finanzas':  ['/admin/finanzas', '/admin/deudas', '/admin/por-cobrar', '/admin/cobros'],
@@ -72,7 +72,7 @@ const navMain = [
 ];
 
 function isActive(href: string) {
-  if (href === '/admin') return path === '/admin';
+  if (href === '/admin') return SECCIONES['/admin'].includes(path);
   if (href === '/admin/mas') return !Object.values(SECCIONES).flat().some((p) => p === '/admin' ? path === '/admin' : path === p || path.startsWith(p + '/'));
   return (SECCIONES[href] ?? [href]).some((p) => path === p || path.startsWith(p + '/'));
 }

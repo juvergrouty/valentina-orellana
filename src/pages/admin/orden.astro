@@ -1,0 +1,222 @@
+---
+export const prerender = false;
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+import { todayCL } from '../../lib/dateUtils';
+import { agrupar, avanceMes, CARPETAS } from '../../lib/orden';
+import { itemsAbiertos, pagadoDelMes } from '../../lib/ordenDb';
+
+// "Mi orden" (26 dic 2026, pedido por Vale): una sola página para ordenarse. Lo que espera su sí,
+// lo que sale esta semana, sus ideas y cuánto falta para la meta del mes.
+// Las decisiones y publicaciones las carga Claude; las ideas las escribe ella.
+
+const hoy = todayCL();
+const [items, pagado] = await Promise.all([itemsAbiertos().catch(() => null), pagadoDelMes(hoy).catch(() => null)]);
+const { decisiones, porDia, contenido, ideas } = agrupar(items ?? [], hoy);
+const mes = pagado === null ? null : avanceMes(pagado, hoy);
+
+const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const manana = (() => { const x = new Date(hoy + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); })();
+const fecha = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const larga = `${DIAS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} de ${MESES[m - 1]}`;
+  return iso === hoy ? `Hoy, ${larga.toLowerCase()}` : iso === manana ? `Mañana, ${larga.toLowerCase()}` : larga;
+};
+const clp = (n: number) => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 }).format(n);
+const nombreMes = MESES[Number(hoy.slice(5, 7)) - 1];
+
+// Cuándo cargó Claude algo por última vez: si la lista está vieja, se nota.
+const ultima = [...decisiones, ...contenido].map((i) => i.actualizado_at).sort().at(-1);
+const ultimaTxt = ultima
+  ? new Date(ultima).toLocaleString('es-CL', { timeZone: 'America/Santiago', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  : null;
+
+const ok = Astro.url.searchParams.get('ok');
+const error = Astro.url.searchParams.get('error');
+const idHecho = Astro.url.searchParams.get('id') ?? '';
+const IDEAS_VISIBLES = 5;
+const gruposIdeas = [ideas.slice(0, IDEAS_VISIBLES), ideas.slice(IDEAS_VISIBLES)];
+---
+
+<AdminLayout title="Mi orden" current="/admin/orden">
+  <div class="ord">
+    <header>
+      <h1>Mi orden</h1>
+      <p>{fecha(hoy)}</p>
+    </header>
+
+    {items === null && <p class="error" role="alert">No se pudo leer tu lista. Recarga en un rato; si sigue igual, falta activar la migración 0033.</p>}
+    {error === 'texto' && <p class="error" role="alert">Escribe la idea antes de guardarla (máximo 500 letras).</p>}
+    {error === 'guardar' && <p class="error" role="alert">No se pudo guardar. Intenta de nuevo.</p>}
+    {ok === 'idea' && <p class="exito" role="status">✓ Idea guardada.</p>}
+    {ok === 'hecho' && (
+      <form method="POST" action="/api/admin/orden" class="deshacer" role="status">
+        <span>Listo, salió de tu lista.</span>
+        <input type="hidden" name="id" value={idHecho} />
+        <button type="submit" name="accion" value="deshacer">Deshacer</button>
+      </form>
+    )}
+
+    <section class="meta" aria-labelledby="t-meta">
+      <h2 id="t-meta">Tu meta de {nombreMes}</h2>
+      {!mes ? <p>No se pudieron leer los pagos. Recarga en un rato.</p> : (
+        <>
+          <p class="cifra"><b>{clp(mes.pagado)}</b> de {clp(mes.meta)}</p>
+          <span class="barra" role="img" aria-label={`${mes.porcentaje} por ciento de la meta`}><i style={`width:${mes.porcentaje}%`}></i></span>
+          {mes.falta === 0
+            ? <p><strong>Llegaste a tu meta del mes.</strong></p>
+            : <p>Te faltan <strong>{clp(mes.falta)}</strong>, unas {mes.sesionesQueFaltan} sesiones individuales.</p>}
+          {mes.falta > 0 && mes.proyeccion !== null && <p class="ritmo">A este ritmo, {nombreMes} cierra cerca de {clp(mes.proyeccion)}.</p>}
+          <a href="/admin/finanzas">Ver los pagos del mes ›</a>
+        </>
+      )}
+    </section>
+
+    <section aria-labelledby="t-si">
+      <h2 id="t-si">Esperan tu sí {decisiones.length > 0 && <span class="cuenta">{decisiones.length}</span>}</h2>
+      {!decisiones.length ? <p class="vacio">Nada espera tu respuesta.</p> : decisiones.map((d) => (
+        <article class="tarjeta">
+          <h3>{d.titulo}</h3>
+          {d.detalle && <p>{d.detalle}</p>}
+          <div class="botones">
+            {d.enlace && <a class="b lleno" href={d.enlace} target="_blank" rel="noopener">Ver y responder</a>}
+            <form method="POST" action="/api/admin/orden">
+              <input type="hidden" name="id" value={d.id} />
+              <button class="b" type="submit" name="accion" value="hecho">Ya respondí</button>
+            </form>
+          </div>
+        </article>
+      ))}
+    </section>
+
+    <section aria-labelledby="t-sale">
+      <h2 id="t-sale">Sale estos 7 días</h2>
+      {!porDia.length ? <p class="vacio">No hay publicaciones anotadas para estos días.</p> : (
+        <div class="tarjeta dias">
+          {porDia.map(([dia, lista]) => (
+            <div>
+              <h3>{fecha(dia)}</h3>
+              <ul>
+                {lista.map((c) => (
+                  <li>
+                    <span class="hora">{c.hora ?? '—'}</span>
+                    <span class="que">
+                      <b>{c.titulo}</b>
+                      <span class="pie">{c.detalle && <span>{c.detalle}</span>}<span class={`chip ${c.programado ? 'si' : 'no'}`}>{c.programado ? 'Programado' : 'Por programar'}</span></span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+
+    <section id="ideas" aria-labelledby="t-idea">
+      <h2 id="t-idea">Anota una idea</h2>
+      <form method="POST" action="/api/admin/orden" class="tarjeta nueva">
+        <input type="hidden" name="accion" value="idea" />
+        <textarea name="texto" required maxlength="500" rows="3" aria-labelledby="t-idea" aria-describedby="n-idea" placeholder="Lo que se te ocurrió, tal como te salga"></textarea>
+        <div class="carpetas" role="radiogroup" aria-label="Carpeta">
+          {CARPETAS.map((c, i) => <label><input type="radio" name="carpeta" value={c} checked={i === 0} /><span>{c}</span></label>)}
+        </div>
+        <button class="b lleno" type="submit">Guardar idea</button>
+        <p class="nota" id="n-idea">Sin nombres ni datos de pacientes.</p>
+      </form>
+      {gruposIdeas.map((grupo, gi) => {
+        if (!grupo.length) return null;
+        const lista = (
+          <ul class="ideas">
+            {grupo.map((i) => (
+              <li>
+                <span><small>{i.carpeta}</small>{i.titulo}</span>
+                <form method="POST" action="/api/admin/orden">
+                  <input type="hidden" name="id" value={i.id} />
+                  <button class="b" type="submit" name="accion" value="hecho" aria-label={`Marcar como lista: ${i.titulo.slice(0, 60)}`}>Lista</button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        );
+        return gi === 0 ? lista : <details><summary>Ver {grupo.length} más</summary>{lista}</details>;
+      })}
+    </section>
+
+    {ultimaTxt && <p class="nota">Claude actualizó esta lista el {ultimaTxt}.</p>}
+  </div>
+</AdminLayout>
+
+<script>
+  // Un solo envío por formulario: dos toques rápidos no guardan la idea dos veces.
+  document.querySelectorAll<HTMLFormElement>('.ord form').forEach((f) => {
+    f.addEventListener('submit', (e) => {
+      if (f.dataset.enviando) { e.preventDefault(); return; }
+      f.dataset.enviando = '1';
+    });
+  });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) document.querySelectorAll<HTMLFormElement>('.ord form').forEach((f) => { delete f.dataset.enviando; });
+  });
+</script>
+
+<style>
+  /* Mismos colores y tamaños que Hoy (src/pages/admin/index.astro). */
+  .ord { --verde:#576352; --verde-osc:#3F4A3B; --verde-claro:#E6EBE3; --dorado:#F5A623; --tinta:#2E332A; --gris:#5F5E57; --linea:#CFC8BF; --rojo:#B03A27; --sombra:0 1px 2px rgba(46,51,42,.06),0 4px 14px rgba(46,51,42,.06);
+    max-width: 680px; margin: 0 auto; font-size: 17px; line-height: 1.45; color: var(--tinta); display: grid; gap: 28px; }
+  .ord > * { min-width: 0; }
+  h1 { font: 700 28px/1.15 'Domine', Georgia, serif; }
+  header p { color: var(--gris); font-size: 16px; }
+  h2 { font: 700 21px/1.25 'Domine', Georgia, serif; display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  h3 { font-size: 17px; font-weight: 700; text-wrap: balance; }
+  .cuenta { background: var(--rojo); color: #fff; font: 700 15px Inter, sans-serif; border-radius: 99px; padding: 2px 10px; }
+  .error, .exito { border-radius: 12px; padding: 10px 14px; font-weight: 600; }
+  .error { background: #FBE7E3; color: #7A2618; }
+  .exito { background: var(--verde-claro); color: var(--verde-osc); }
+  .deshacer { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--tinta); color: #fff; border-radius: 14px; padding: 8px 8px 8px 16px; font-weight: 600; font-size: 16px; }
+  .deshacer button { min-height: 44px; padding: 0 14px; border-radius: 10px; background: rgba(255,255,255,.15); color: var(--dorado); font: inherit; font-weight: 800; border: 0; cursor: pointer; }
+
+  .meta { background: var(--verde); color: #fff; border-radius: 20px; padding: 16px; box-shadow: var(--sombra); }
+  .meta h2 { font: 600 17px/1.3 Inter, sans-serif; margin-bottom: 2px; }
+  .cifra b { font: 700 30px/1.2 'Domine', Georgia, serif; }
+  .barra { display: block; height: 10px; background: rgba(255,255,255,.25); border-radius: 99px; margin: 10px 0; overflow: hidden; }
+  .barra i { display: block; height: 100%; background: var(--dorado); border-radius: 99px; }
+  .ritmo { font-size: 16px; }
+  .meta a { display: inline-flex; align-items: center; min-height: 44px; color: #fff; font-weight: 700; font-size: 16px; margin-bottom: -10px; }
+
+  .tarjeta { background: #fff; border-radius: 16px; padding: 14px 16px; box-shadow: var(--sombra); }
+  .tarjeta + .tarjeta { margin-top: 10px; }
+  .tarjeta > p:not(.nota) { font-size: 16px; color: var(--gris); margin-top: 2px; }
+  .botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .botones > * { flex: 1 1 130px; }
+  .b { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px; border: 2px solid var(--linea); background: #fff; color: var(--tinta); font: inherit; font-size: 16px; font-weight: 700; text-decoration: none; cursor: pointer; white-space: nowrap; }
+  .b.lleno { background: var(--verde); border-color: var(--verde); color: #fff; }
+  .b:focus-visible, .ord a:focus-visible, summary:focus-visible { outline: 3px solid var(--dorado); outline-offset: 2px; }
+
+  .dias { display: grid; gap: 16px; }
+  .dias h3 { font-size: 15px; color: var(--gris); }
+  .ord ul { list-style: none; }
+  .dias li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px 0; border-top: 1px solid #EFEBE5; }
+  .dias li:first-child { border-top: 0; }
+  .hora { font-weight: 700; color: var(--verde-osc); font-variant-numeric: tabular-nums; }
+  .que b { display: block; font-weight: 600; }
+  .pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 2px; font-size: 15px; color: var(--gris); }
+  .chip { font-size: 14px; font-weight: 700; border-radius: 99px; padding: 2px 10px; white-space: nowrap; }
+  .chip.si { background: var(--verde-claro); color: var(--verde-osc); }
+  .chip.no { background: #FDF0D9; color: #8A5200; }
+
+  .nueva { display: grid; gap: 12px; }
+  .carpetas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .carpetas label { position: relative; cursor: pointer; }
+  .carpetas input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+  .carpetas span { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 12px; background: #F3F0EB; font-size: 16px; font-weight: 600; }
+  .carpetas input:checked + span { background: var(--verde-claro); color: var(--verde-osc); box-shadow: inset 0 0 0 2px var(--verde); }
+  .carpetas input:focus-visible + span { outline: 3px solid var(--dorado); outline-offset: 2px; }
+  .ideas li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--linea); }
+  .ideas li > span { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+  .ideas small { display: block; font-size: 14px; color: var(--gris); font-weight: 600; }
+  .ideas .b { width: auto; }
+  summary { min-height: 48px; display: flex; align-items: center; font-weight: 700; cursor: pointer; color: var(--verde-osc); }
+  .vacio { color: var(--gris); font-size: 16px; }
+  .nota { font-size: 14px; color: var(--gris); }
+</style>

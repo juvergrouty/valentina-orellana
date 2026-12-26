@@ -16,6 +16,8 @@ import { porAsociarVigentes, sumupConfigurado } from '../../lib/sumup';
 import { avisosEscondidos } from '../../lib/avisosPospuestos';
 import { proximosDelColegio } from '../../lib/calendarioColegio';
 import { calcularDisponibilidad } from '../../lib/disponibilidad';
+import { agrupar } from '../../lib/orden';
+import { itemsAbiertos } from '../../lib/ordenDb';
 
 // Inicio del panel (rediseño aprobado por Valentina, 14 oct 2026): TODO lleva
 // directo a donde está la acción. Arriba el día que se mira (‹ › para moverse,
@@ -94,7 +96,7 @@ type Reserva = {
 };
 
 const hace90 = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
-const [avisos, reservasRes, google, porCobrar, deben, recientesRes] = await Promise.all([
+const [avisos, reservasRes, google, porCobrar, deben, recientesRes, ordenItems] = await Promise.all([
   cargarAvisosPanel(Astro.url.origin, ((Astro.locals as { tiemposPanel?: Record<string, number> }).tiemposPanel ??= {})),
   // Sesiones desde el lunes de la semana del día mirado hasta 7 días después
   // (o el domingo, lo que llegue más lejos). Sin canceladas NI vencidas.
@@ -109,8 +111,17 @@ const [avisos, reservasRes, google, porCobrar, deben, recientesRes] = await Prom
   // Reservas por origen (últimos 90 días, por fecha en que se reservó): solo
   // confirmadas. select('*') para no fallar si la migración 0008 aún no corre.
   supabase.from('bookings').select('*').eq('status', 'confirmed').gte('created_at', hace90).neq('session_date', '2099-12-31'),
+  // «Mi orden» (26 dic 2026): franja con lo que espera su sí y lo que sale hoy. null = no se pudo leer: no se muestra.
+  esHoy ? itemsAbiertos().catch(() => null) : null,
 ]);
 const errorReservas = !!reservasRes.error;
+const orden = ordenItems ? agrupar(ordenItems, hoy) : null;
+const esperanSi = orden?.decisiones.length ?? 0;
+const salenHoy = orden?.contenido.filter((c) => c.fecha === hoy).length ?? 0;
+const textoOrden = [
+  esperanSi ? `${esperanSi} ${esperanSi === 1 ? 'cosa espera' : 'cosas esperan'} tu sí` : '',
+  salenHoy ? `hoy ${salenHoy === 1 ? 'sale 1 publicación' : `salen ${salenHoy} publicaciones`}` : '',
+].filter(Boolean).join(' · ') || 'Nada espera tu respuesta';
 const reservas = (reservasRes.data ?? []) as Reserva[];
 
 // ── Sesiones (página + Google/Encuadrado) ───────────────────────────────────
@@ -640,6 +651,10 @@ const PAGO_TXT: Record<Sesion['pago'], string> = { 'pagada': 'pagada', 'por-paga
       </form>
     )}
 
+    {orden && (
+      <a href="/admin/orden" class="hoy-orden"><span><b>Mi orden</b><span>{mayus(textoOrden)}</span></span><Fragment set:html={chevron} /></a>
+    )}
+
     <div class="hoy-arriba">
       <!-- Sesión en curso o próxima -->
       <section class={`hoy-ahora ${heroEnCurso ? 'en-curso' : ''}`} aria-label="Próxima sesión">
@@ -874,6 +889,9 @@ const PAGO_TXT: Record<Sesion['pago'], string> = { 'pagada': 'pagada', 'por-paga
   .hoy-deshacer { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--tinta); color: #fff; border-radius: 14px; padding: 8px 8px 8px 16px; font-weight: 600; font-size: 16px; }
   .hoy-deshacer button { min-height: 44px; padding: 0 14px; border-radius: 10px; background: rgba(255,255,255,.15); color: var(--dorado); font-weight: 800; border: 0; cursor: pointer; }
 
+  .hoy-orden { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; padding: 10px 16px; border-radius: 16px; background: var(--verde-claro); color: var(--verde-osc); text-decoration: none; }
+  .hoy-orden b { display: block; font-weight: 800; }
+  .hoy-orden span span { font-size: 16px; }
   .hoy-arriba { display: grid; gap: 16px; }
   .hoy-ahora { background: #fff; border-radius: 20px; box-shadow: var(--sombra); padding: 16px; display: grid; gap: 12px; }
   .hoy-ahora.en-curso { border: 2px solid var(--dorado); background: #FFF8EC; }

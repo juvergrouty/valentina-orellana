@@ -17,6 +17,9 @@ const colegio = CALENDARIO_COLEGIO.filter((d) => d.hasta >= hoy);
 type Item = { href: string; titulo: string; desc: string; icono: string; nueva?: boolean };
 const ic = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const grupos: Array<{ titulo: string; items: Item[] }> = [
+  { titulo: 'Para ordenarte', items: [
+    { href: '/admin/orden', titulo: 'Mi orden', desc: 'Lo que espera tu sí, lo que sale esta semana, tus ideas y la meta del mes', icono: ic('<path d="M9 6h12M9 12h12M9 18h12M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>') },
+  ] },
   { titulo: 'Sesiones', items: [
     { href: '/admin/transcriptor', titulo: 'Transcriptor', desc: 'Grabaciones, resúmenes y gasto del mes', icono: ic('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>') },
     { href: '/admin/grabar', titulo: 'Grabar sesión', desc: 'Grabar una sesión presencial', icono: ic('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/>') },
