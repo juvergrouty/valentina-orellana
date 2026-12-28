@@ -1,5 +1,6 @@
 ---
 export const prerender = false;
+import WhatsappSesion from '../../components/admin/WhatsappSesion.astro';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
 import { todayCL, nowCL } from '../../lib/dateUtils';
@@ -488,7 +489,7 @@ const libresSemana = semanaDatos.reduce((n, d) => n + d.libres.length, 0);
 
     <div class="panel" data-panel="sesion">
       <p class="nota" data-ses-detalle></p>
-      <a class="hb hb-wa hb-ancho hb-grande" data-ses-cobrar>Enviar link de pago por WhatsApp</a>
+      <button type="button" class="hb hb-wa hb-ancho hb-grande" data-ses-wa data-wa-sesion="">Mandar por WhatsApp</button>
       <a class="hb hb-verde hb-ancho hb-grande" data-ses-grabar>● Grabar la sesión</a>
       <a class="hb hb-borde hb-ancho" data-ses-ver>Ver detalles, mover o anular</a>
     </div>
@@ -543,6 +544,7 @@ const libresSemana = semanaDatos.reduce((n, d) => n + d.libres.length, 0);
       </form>
     </div>
   </div>
+  <WhatsappSesion />
 </AdminLayout>
 
 <script define:vars={{ dia, duracion, vuelta }}>
@@ -601,9 +603,11 @@ const libresSemana = semanaDatos.reduce((n, d) => n + d.libres.length, 0);
       abrir('cerrada', `${h} · Cerrada`);
     } else if (b.dataset.hoja === 'sesion') {
       hoja.querySelector('[data-ses-detalle]').textContent = b.dataset.detalle;
-      const cobrar = hoja.querySelector('[data-ses-cobrar]');
-      cobrar.hidden = !(b.dataset.id && b.dataset.debe);
-      if (b.dataset.id) cobrar.href = `/admin/agenda?booking=${b.dataset.id}&accion=cobrar`;
+      // Se elige ahí qué mandar (WhatsappSesion.astro); si debe la sesión, el link de pago ya va marcado.
+      const wa = hoja.querySelector('[data-ses-wa]');
+      wa.hidden = !b.dataset.id;
+      wa.dataset.waSesion = b.dataset.id ?? '';
+      wa.dataset.waMarcar = b.dataset.debe ? 'pago' : '';
       const grabar = hoja.querySelector('[data-ses-grabar]');
       grabar.hidden = !(b.dataset.presencial && dia === new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date()));
       grabar.href = b.dataset.id ? `/admin/grabar?sesion=${b.dataset.id}` : '/admin/grabar';

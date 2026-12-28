@@ -1,10 +1,7 @@
 ---
 export const prerender = false;
-import { enlaceWhatsapp } from '../../../lib/horaLinkUtil';
-import { SITIO, textoPasosWhatsapp } from '../../../lib/horaLink';
-import { stepsPageUrl } from '../../../lib/stepsPage';
-import { stepsWhatsappText } from '../../../lib/email';
 import { correoReal } from '../../../lib/sinCorreo';
+import WhatsappSesion from '../../../components/admin/WhatsappSesion.astro';
 import AdminLayout from '../../../components/admin/AdminLayout.astro';
 import { faltaRutParaBoleta } from '../../../lib/rutFaltanteUtil';
 import { supabase } from '../../../lib/supabase';
@@ -95,15 +92,13 @@ const panelEnvioConsent = estadoConsent === 'sin_firma' && !consentimiento ? ID_
 // No usa correo (28 dic 2026, sinCorreo.ts): se le manda todo por WhatsApp. '' = sin correo real.
 const correoPac = correoReal(patient?.email);
 const usaSoloWhatsapp = !correoPac && !!patient?.phone;
-// Pasos a seguir por WhatsApp: con el día y cómo llegar si tiene una próxima sesión confirmada.
-let waPasos: string | null = null;
-if (usaSoloWhatsapp && !demo) {
-  try {
-    const prox = patientBookings.filter((b) => b.status === 'confirmed' && b.session_date !== '2099-12-31' && b.session_date >= todayCL())
-      .sort((a, b) => `${a.session_date}${a.session_time}`.localeCompare(`${b.session_date}${b.session_time}`))[0];
-    waPasos = enlaceWhatsapp(patient.phone, prox ? await textoPasosWhatsapp(prox as any) : stepsWhatsappText(patient.name ?? '', await stepsPageUrl(SITIO)));
-  } catch (e) { console.error('[ficha] pasos por WhatsApp:', e); }
-}
+// «Mandar por WhatsApp» (28 dic 2026): se elige qué mandar de su próxima sesión o, si no tiene, de la última.
+const sesionWa = (() => {
+  if (!patient?.phone || demo) return null;
+  const vivas = patientBookings.filter((b) => !['cancelled', 'expired'].includes(b.status) && b.session_date !== '2099-12-31')
+    .sort((x, y) => `${x.session_date}${x.session_time}`.localeCompare(`${y.session_date}${y.session_time}`));
+  return (vivas.find((b) => b.session_date >= todayCL()) ?? vivas.at(-1))?.id ?? null;
+})();
 const sinRutFicha = patient?.sin_rut === true && !patient?.rut;
 const faltanDatos = [
   !correoPac && !usaSoloWhatsapp && 'correo',
@@ -294,9 +289,9 @@ const desdeNotas = (() => {
       </a>
       {patient.phone && (
         <a href={`https://wa.me/${patient.phone.replace(/\D/g,'')}`} target="_blank"
-           class="btn btn-outline btn-sm">WhatsApp</a>
+           class="btn btn-outline btn-sm">Abrir su chat</a>
       )}
-      {waPasos && <a href={waPasos} target="_blank" rel="noopener" class="btn btn-outline btn-sm">Pasos por WhatsApp</a>}
+      {sesionWa && <button type="button" data-wa-sesion={sesionWa} class="btn btn-outline btn-sm">Mandar WhatsApp</button>}
       {correoPac && (
         <>
           <button type="button" class="btn btn-outline btn-sm send-mail-btn"
@@ -582,7 +577,7 @@ const desdeNotas = (() => {
                       <>
                         <span class="badge badge-confirmed">✓ Boleta {boletaFolio}</span>
                         <button type="button" class="btn btn-outline btn-sm bol-pdf" data-bid={b.id}>PDF</button>
-                        {patient.phone && <button type="button" class="btn btn-outline btn-sm bol-wa" data-bid={b.id}>WhatsApp</button>}
+                        {patient.phone && <button type="button" class="btn btn-outline btn-sm" data-wa-sesion={b.id} data-wa-marcar="boleta">WhatsApp</button>}
                         {correoPac && <button type="button" class="btn btn-outline btn-sm bol-email" data-bid={b.id}>Email</button>}
                         <select class="bol-causal" data-bid={b.id} style="font-size:0.75rem;padding:0.3rem 0.4rem;">
                           <option value="error_digitacion">Error en la digitación</option>
@@ -926,6 +921,7 @@ const desdeNotas = (() => {
   )}
 
 
+  <WhatsappSesion />
 </AdminLayout>
 
 <!-- Modal agendar sesión para este paciente -->
@@ -1198,28 +1194,10 @@ const desdeNotas = (() => {
     });
     return res.json();
   }
-  // Mensaje de WhatsApp con el link a la boleta. Se muestra como enlace: el celular bloquea abrir WhatsApp
-  // solo después de una consulta. Al tocarlo queda anotada como enviada.
-  async function bolWa(bid, antes) {
-    bolStatus(bid, antes + 'Preparando el mensaje…', '#6b7280');
-    try {
-      const d = await bolPost({ action: 'whatsapp', booking_id: bid });
-      if (!d.ok) { bolStatus(bid, '✕ ' + (d.error ?? 'No se pudo preparar el mensaje'), '#dc2626'); return; }
-      bolStatus(bid, antes, '#15803d');
-      const a = document.createElement('a');
-      a.href = d.waUrl; a.target = '_blank'; a.rel = 'noopener'; a.className = 'btn btn-dark btn-sm';
-      a.textContent = 'Abrir WhatsApp con su boleta';
-      a.addEventListener('click', () => {
-        fetch('/api/admin/hora-link', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: bid, accion: 'boleta_hecha', dato: String(d.folio), redirect: '/admin' }) }).catch(() => {});
-      });
-      document.querySelector(`.bol-status[data-bid="${bid}"]`)?.appendChild(a);
-    } catch { bolStatus(bid, '✕ Error de conexión', '#dc2626'); }
-  }
   document.addEventListener('click', async (e) => {
     const emitir = e.target.closest('.bol-emitir');
     const pdf    = e.target.closest('.bol-pdf');
     const email  = e.target.closest('.bol-email');
-    const wa     = e.target.closest('.bol-wa');
     const anular = e.target.closest('.bol-anular');
 
     if (anular) {
@@ -1254,7 +1232,7 @@ const desdeNotas = (() => {
         }
         else if (d.ok) {
           if (d.enviada) { bolStatus(bid, `✓ Emitida (Folio ${d.folio ?? ''}) y enviada a ${d.enviadaA}`, '#15803d'); setTimeout(() => location.reload(), 2500); }
-          else if (d.porWhatsapp) { await bolWa(bid, `✓ Emitida (Folio ${d.folio ?? ''}). `); }
+          else if (d.porWhatsapp) { bolStatus(bid, `✓ Emitida (Folio ${d.folio ?? ''}). Mándasela con «WhatsApp».`, '#15803d'); setTimeout(() => location.reload(), 2500); }
           else { bolStatus(bid, `⚠ Emitida (Folio ${d.folio ?? ''}) pero el correo no salió: ${d.errorEnvio ?? 'error'}. Se reintentará solo.`, '#b45309'); }
         }
         else { bolStatus(bid, '✕ ' + (d.error ?? 'Error'), '#dc2626'); emitir.disabled = false; }
@@ -1275,8 +1253,6 @@ const desdeNotas = (() => {
         } else { bolStatus(bid, '✕ ' + (d.error ?? 'Sin PDF'), '#dc2626'); }
       } catch { bolStatus(bid, '✕ Error', '#dc2626'); }
     }
-
-    if (wa) await bolWa(wa.dataset.bid, '');
 
     if (email) {
       const bid = email.dataset.bid;
