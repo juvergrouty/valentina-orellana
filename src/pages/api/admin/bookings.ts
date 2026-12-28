@@ -745,6 +745,13 @@ export const POST: APIRoute = async ({ request, redirect }) => {
         const { data: p } = await supabase.from('patients').select('name, email, phone').eq('id', patient_id).maybeSingle();
         if (p) { nombreH = p.name ?? nombreH; correoH = (p.email ?? correoH).toLowerCase(); telH = p.phone ?? telH; }
       }
+      // Datos opcionales de la paciente nueva (28 dic 2026): se guardan en su ficha; lo que falte queda en Pendientes.
+      const nuevaH = !patient_id || patient_id === '_new';
+      const gH = (k: string) => (nuevaH ? form.get(k)?.toString()?.trim() ?? '' : '');
+      const sinRutH = gH('sin_rut') === '1';
+      if (!sinRutH && gH('patient_rut') && !rutValido(gH('patient_rut'))) return redirect(conParam(dest) + 'error=rut_invalido');
+      const emergH = gH('emergency_phone') ? normalizarTelefono(gH('emergency_phone')) : '';
+      if (emergH === null) return redirect(conParam(dest) + 'error=telefono_invalido');
       const overrideH = parseInt(form.get('amount_override')?.toString() ?? '', 10);
       const reqUrlH = new URL(request.url);
       const r = await crearHoraConLink({
@@ -753,6 +760,11 @@ export const POST: APIRoute = async ({ request, redirect }) => {
         telefono: telH || null, correo: correoH || null, origen: 'panel',
         modalidad: modality_choice === 'online' ? 'online' : 'presencial',
         monto: Number.isFinite(overrideH) && overrideH > 0 ? overrideH : null,
+        ficha: nuevaH ? {
+          rut: sinRutH ? RUT_EXTRANJERO_SII : (gH('patient_rut') ? limpiarRut(gH('patient_rut')) : null), sin_rut: sinRutH,
+          address: gH('patient_address'), comuna: gH('patient_comuna'), emergency_name: gH('emergency_name'), emergency_phone: emergH,
+          ...(sinRutH ? { doc_tipo: gH('doc_tipo'), doc_numero: gH('doc_numero'), doc_pais: gH('doc_pais') } : {}),
+        } : undefined,
         permitirCruce: forzarCruce, siteUrl: `${reqUrlH.protocol}//${reqUrlH.host}`,
       });
       if (!r.ok) {
@@ -786,14 +798,13 @@ export const POST: APIRoute = async ({ request, redirect }) => {
 
     if (!finalName) return redirect(conParam(dest) + 'error=missing_fields');
 
-    // Paciente NUEVA creada desde aquí: datos mínimos de la ficha obligatorios
-    // (Valentina, 4 oct 2026). Sin RUT (extranjera/o): documento de su país, y
+    // Paciente NUEVA creada desde aquí: basta el nombre y el teléfono o el correo (Valentina, 28 dic 2026;
+    // antes todo era obligatorio). Lo que falte queda en los Pendientes de su ficha. Sin RUT (extranjera/o): documento de su país, y
     // la boleta sale con el RUT genérico del SII para extranjeros.
     const nuevaFicha = !patient_id || patient_id === '_new';
-    // «No usa correo» (28 dic 2026): todo se le manda por WhatsApp. Si ya tenía ficha (mismo teléfono y
+    // Sin correo (28 dic 2026): todo se le manda por WhatsApp. Si ya tenía ficha (mismo teléfono y
     // mismo nombre) se usa esa; si no, una nueva con su correo interno (sinCorreo.ts).
-    const noUsaCorreo = nuevaFicha && form.get('sin_correo') === '1';
-    if (noUsaCorreo) {
+    if (nuevaFicha && !finalEmail) {
       const telSC = normalizarTelefono(finalPhone);
       if (!telSC) return redirect(conParam(dest) + 'error=telefono_invalido');
       finalEmail = (await fichaPorTelefono(telSC, finalName))?.email || nuevoCorreoInterno();
@@ -808,15 +819,12 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     };
     if (nuevaFicha) {
       if (sinRutNueva) finalRut = RUT_EXTRANJERO_SII;
-      // Sin correo basta nombre y teléfono (validados arriba); lo demás queda en los Pendientes de su ficha.
-      const incompleto = !noUsaCorreo && (!finalPhone || !finalEmail || !fichaExtra.address || !fichaExtra.comuna
-        || (sinRutNueva ? (!fichaExtra.doc_numero || !fichaExtra.doc_pais) : !finalRut));
-      if (incompleto) return redirect(conParam(dest) + 'error=missing_patient_data');
-      if (!sinRutNueva && (finalRut || !noUsaCorreo) && !rutValido(finalRut)) return redirect(conParam(dest) + 'error=rut_invalido');
+      // El RUT se valida solo si viene escrito: hace falta recién para la boleta.
+      if (!sinRutNueva && finalRut && !rutValido(finalRut)) return redirect(conParam(dest) + 'error=rut_invalido');
       // Contacto de emergencia opcional (11 oct 2026): el teléfono se valida solo si viene.
-      const telOk = normalizarTelefono(finalPhone);
+      const telOk = finalPhone ? normalizarTelefono(finalPhone) : '';
       const emergOk = fichaExtra.emergency_phone ? normalizarTelefono(fichaExtra.emergency_phone) : '';
-      if (!telOk || emergOk === null) return redirect(conParam(dest) + 'error=telefono_invalido');
+      if (telOk === null || emergOk === null) return redirect(conParam(dest) + 'error=telefono_invalido');
       finalPhone = telOk; fichaExtra.emergency_phone = emergOk;
       finalRut = sinRutNueva || !finalRut ? finalRut : limpiarRut(finalRut);
     }

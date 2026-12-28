@@ -17,7 +17,7 @@ import { normalizarTelefono } from './contacto';
 import { chocaConOtraSesion, revisarHora, type EstadoGoogleConsulta } from './disponibilidad';
 import { marcarRevisarAgenda } from './revisarAgenda';
 import { syncBookingToCalendar, deleteBookingFromCalendar } from './syncCalendar';
-import { upsertPatientFromBooking } from './patients';
+import { upsertPatientFromBooking, type DatosFicha } from './patients';
 import { agregarLineaNotas, cambiarNotas, folioVigente } from './apigateway';
 import { hoursUntilSessionCL, todayCL } from './dateUtils';
 import { sendExpiredBookingAdminAlert, ADMIN_EMAIL_FALLBACK, sendPaymentLinkEmail } from './email';
@@ -62,6 +62,8 @@ export type CrearHoraInput = {
   origen: OrigenHora | string;
   /** Solo si el servicio es "ambos": 'online' | 'presencial'. */
   modalidad?: 'online' | 'presencial' | null;
+  /** Datos opcionales de su ficha que Vale ya tiene (solo el panel). No pisan los de una ficha que ya existe. */
+  ficha?: Pick<DatosFicha, 'rut' | 'sin_rut' | 'address' | 'comuna' | 'emergency_name' | 'emergency_phone' | 'doc_tipo' | 'doc_numero' | 'doc_pais'>;
   /** Precio distinto al del servicio (solo el panel). */
   monto?: number | null;
   /**
@@ -150,7 +152,7 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
   if (choca && !cruceAceptado) return { ok: false, error: 'Esa hora se cruza con otra sesión.', codigo: 'ocupada' };
 
   // ── Ficha existente (por correo o por teléfono): su RUT permite que la boleta salga sola ──
-  let rut: string | null = null;
+  let rut: string | null = input.ficha?.rut || null;
   let correoFinal = correo;
   let telFinal = telefono ?? '';
   try {
@@ -165,7 +167,7 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
       ficha = mismoTel.find((p) => mismaPersona(p.name ?? '', nombre)) ?? mismoTel.find((p) => correoReal(p.email)) ?? null;
     }
     if (ficha) {
-      rut = ficha.rut?.trim() || null;
+      rut = ficha.rut?.trim() || rut;
       if (!correoFinal && ficha.email) correoFinal = String(ficha.email).toLowerCase();
       if (!telFinal && ficha.phone) telFinal = normalizarTelefono(ficha.phone) ?? ficha.phone;
     }
@@ -209,7 +211,7 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
   // Evento en Google Calendar ya (rojo "Por pagar", sin invitar hasta que pague), como el link de pago del panel.
   try { await syncBookingToCalendar(b, { unpaid: true, invite: false }); } catch (e) { console.error('[horaLink] calendario:', e); }
   // Ficha desde ya (la página /pagar, la boleta y el consentimiento la usan), también si no usa correo.
-  await upsertPatientFromBooking({ patient_name: nombre, patient_email: correoFinal, patient_phone: telFinal, rut }).catch(() => null);
+  await upsertPatientFromBooking({ patient_name: nombre, patient_email: correoFinal, patient_phone: telFinal, ...(input.ficha ?? {}), rut }).catch(() => null);
 
   const url = utmEnUrl(`${site}/hora/${token}`, input.utm);
   const online = modalidad === 'online';

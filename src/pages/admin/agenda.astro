@@ -568,9 +568,6 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
       {errorParam === 'hora_link' && (
         <div class="cal-error-banner">⚠ No se creó la hora con link{errorDetail ? `: ${errorDetail}` : ''}. No se agendó nada.</div>
       )}
-      {errorParam === 'missing_patient_data' && (
-        <div class="cal-error-banner">⚠ Para crear una paciente nueva faltan datos: correo, teléfono, dirección, comuna y RUT (o documento si no tiene RUT). No se agendó nada.</div>
-      )}
       {errorParam === 'telefono_invalido' && (
         <div class="cal-error-banner">⚠ Revisa el teléfono: en Chile son 9 dígitos (ej. 9 1234 5678); si es de otro país, escríbelo con + y el código (ej. +1 305 555 1234). No se agendó nada.</div>
       )}
@@ -964,22 +961,18 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
           </div>
           <div class="bp-field-row">
             <div class="bp-field">
-              <label>Teléfono <span class="bp-req">*</span></label>
+              <label>Teléfono</label>
               <input type="tel" name="patient_phone" id="bp-pphone" data-validar-telefono placeholder="+56 9 XXXX XXXX">
             </div>
             <div class="bp-field">
-              <label>Correo <span class="bp-req" id="bp-req-correo">*</span></label>
-              <input type="email" name="patient_email" id="bp-pemail" placeholder="correo@mail.cl">
+              <label>Correo</label>
+              <input type="email" name="patient_email" id="bp-pemail" placeholder="Vacío si no usa">
             </div>
           </div>
-          <label style="display:flex;align-items:center;gap:0.5rem;min-height:2.75rem;margin-bottom:0.5rem;font-size:0.85rem;cursor:pointer;">
-            <input type="checkbox" name="sin_correo" id="bp-sin-correo" value="1" style="width:auto;"> No usa correo: todo por WhatsApp
-          </label>
-          <p id="bp-sin-correo-nota" class="bp-hora-nota" style="display:none">Basta el nombre y el teléfono; lo demás lo completas después en su ficha. Los mensajes quedan listos para que se los mandes por WhatsApp. Para la boleta vas a necesitar su RUT.</p>
-          <p id="bp-hora-nota" class="bp-hora-nota" style="display:none">Basta el nombre y el teléfono o el correo. El RUT, la dirección y la comuna se los pides en la consulta (o te los deja en la página después de pagar).</p>
-          <div id="bp-ficha-extra">
+          <p class="bp-hora-nota">Basta el nombre y el teléfono (o el correo). Lo que no tengas ahora déjalo vacío: queda en los pendientes de su ficha. Sin correo, los mensajes te quedan listos para WhatsApp. Para la boleta vas a necesitar su RUT.</p>
+          <div>
           <div class="bp-field">
-            <label>RUT *</label>
+            <label>RUT</label>
             <input type="text" name="patient_rut" id="bp-prut" data-rut maxlength="12" placeholder="12.345.678-9">
             <label style="display:flex;align-items:center;gap:0.4rem;margin-top:0.35rem;font-size:0.75rem;color:var(--stone);cursor:pointer;">
               <input type="checkbox" name="sin_rut" id="bp-sin-rut" value="1" style="width:auto;"> No tiene RUT (extranjera/o)
@@ -987,25 +980,25 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
           </div>
           <div id="bp-doc" class="bp-field-row" style="display:none">
             <div class="bp-field">
-              <label>Documento *</label>
+              <label>Documento</label>
               <select name="doc_tipo"><option>Pasaporte</option><option>Documento de identidad</option><option>Otro</option></select>
             </div>
             <div class="bp-field">
-              <label>Número *</label>
+              <label>Número</label>
               <input type="text" name="doc_numero" id="bp-doc-numero">
             </div>
             <div class="bp-field">
-              <label>País *</label>
+              <label>País</label>
               <input type="text" name="doc_pais" id="bp-doc-pais">
             </div>
           </div>
           <div class="bp-field-row">
             <div class="bp-field">
-              <label>Dirección *</label>
+              <label>Dirección</label>
               <input type="text" name="patient_address" id="bp-paddress" placeholder="Calle, número, depto.">
             </div>
             <div class="bp-field">
-              <label>Comuna *</label>
+              <label>Comuna</label>
               <input type="text" name="patient_comuna" id="bp-pcomuna" data-comuna>
             </div>
           </div>
@@ -2620,9 +2613,8 @@ document.getElementById('open-new-btn')?.addEventListener('click', () => {
 // ── Booking panel: patient selector ──────────────────────────────────────────
 const bpPatientSel = document.getElementById('bp-patient-sel');
 const bpNewPatient = document.getElementById('bp-new-patient');
-// Paciente nueva: datos mínimos obligatorios (Valentina, 4 oct 2026). Se
-// revisan al enviar (no con "required" del navegador: esos campos quedan
-// ocultos al elegir una paciente existente y bloquearían el formulario).
+// Paciente nueva (28 dic 2026): basta nombre y teléfono o correo. Se revisa al enviar (no con "required"
+// del navegador: esos campos quedan ocultos al elegir una paciente existente y bloquearían el formulario).
 function actualizarSinRutNuevo() {
   const sinRut = document.getElementById('bp-sin-rut')?.checked;
   const rut = document.getElementById('bp-prut');
@@ -2634,54 +2626,26 @@ document.getElementById('bp-sin-rut')?.addEventListener('change', actualizarSinR
 document.getElementById('bp-form')?.addEventListener('submit', (e) => {
   if (bpPatientSel?.value !== '_new') return;
   const val = (id) => (document.getElementById(id)?.value ?? '').trim();
-  // Link a esta hora (22 nov 2026): solo nombre y teléfono o correo.
-  if (modoHora()) {
-    const faltanH = [];
-    if (!val('bp-pname')) faltanH.push('el nombre');
-    if (sinCorreoNuevo() && !val('bp-pphone')) faltanH.push('el teléfono');
-    else if (!val('bp-pphone') && !val('bp-pemail')) faltanH.push('el teléfono o el correo');
-    else if (val('bp-pemail') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('bp-pemail'))) faltanH.push('un correo válido');
-    if (faltanH.length) { e.preventDefault(); e.stopImmediatePropagation(); alert('Para el link a esta hora falta ' + faltanH.join(' y ') + '.'); }
-    return;
-  }
-  const sinRut = document.getElementById('bp-sin-rut')?.checked;
   const faltan = [];
-  if (!val('bp-pname')) faltan.push('nombre');
-  if (!val('bp-pphone')) faltan.push('teléfono');
-  // No usa correo: basta nombre y teléfono (28 dic 2026).
-  if (sinCorreoNuevo()) {
-    if (faltan.length) { e.preventDefault(); e.stopImmediatePropagation(); alert('Para agendar sin correo falta: ' + faltan.join(' y ') + '.'); }
-    return;
+  if (!val('bp-pname')) faltan.push('el nombre');
+  if (!val('bp-pphone') && !val('bp-pemail')) faltan.push('el teléfono o el correo');
+  else if (val('bp-pemail') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('bp-pemail'))) faltan.push('un correo válido');
+  // RUT escrito con un número mal: se avisa aquí, para no perder lo que ya llenó (el servidor también lo revisa).
+  const rutEscrito = val('bp-prut').replace(/[^0-9kK]/g, '').toUpperCase();
+  if (rutEscrito) {
+    let suma = 0, factor = 2;
+    for (const d of rutEscrito.slice(0, -1).split('').reverse()) { suma += Number(d) * factor; factor = factor === 7 ? 2 : factor + 1; }
+    const dv = 11 - (suma % 11);
+    if (rutEscrito.length < 7 || rutEscrito.slice(-1) !== (dv === 11 ? '0' : dv === 10 ? 'K' : String(dv))) {
+      e.preventDefault(); e.stopImmediatePropagation(); alert('Revisa el RUT: el dígito verificador no calza. Si no lo tienes a mano, déjalo vacío.'); return;
+    }
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('bp-pemail'))) faltan.push('correo');
-  if (sinRut ? (!val('bp-doc-numero') || !val('bp-doc-pais')) : !val('bp-prut')) faltan.push(sinRut ? 'documento y país' : 'RUT');
-  if (!val('bp-paddress')) faltan.push('dirección');
-  if (!val('bp-pcomuna')) faltan.push('comuna');
-  if (faltan.length) { e.preventDefault(); e.stopImmediatePropagation(); alert('Para crear la paciente falta: ' + faltan.join(', ') + '.'); }
+  if (faltan.length) { e.preventDefault(); e.stopImmediatePropagation(); alert('Para agendar falta ' + faltan.join(' y ') + '.'); }
 }, true);
-// Link a esta hora (22 nov 2026): con esa opción la paciente nueva necesita solo nombre y un contacto,
-// y es una sola sesión (el link es para esa hora).
-function sinCorreoNuevo() { return !!document.getElementById('bp-sin-correo')?.checked; }
-document.getElementById('bp-sin-correo')?.addEventListener('change', () => {
-  const campo = document.getElementById('bp-pemail');
-  campo.disabled = sinCorreoNuevo();
-  if (sinCorreoNuevo()) campo.value = '';
-  actualizarModoHora();
-});
+// Link a esta hora (22 nov 2026): es una sola sesión (el link es para esa hora).
 function modoHora() { return !!document.querySelector('input[name="payment_mode"][value="hora"]')?.checked; }
 function actualizarModoHora() {
   const hora = modoHora();
-  const extra = document.getElementById('bp-ficha-extra');
-  if (extra) extra.style.display = hora ? 'none' : '';
-  const nota = document.getElementById('bp-hora-nota');
-  if (nota) nota.style.display = hora ? '' : 'none';
-  const sinMail = sinCorreoNuevo();
-  document.querySelectorAll('#bp-new-patient .bp-req').forEach((el) => { el.style.display = hora || (sinMail && el.id === 'bp-req-correo') ? 'none' : ''; });
-  // Sin correo, los demás datos quedan opcionales: se ocultan para no trabar el agendamiento.
-  if (extra && sinMail) extra.style.display = 'none';
-  if (nota && sinMail) nota.style.display = 'none';
-  const notaSin = document.getElementById('bp-sin-correo-nota');
-  if (notaSin) notaSin.style.display = sinMail ? '' : 'none';
   const ses = document.getElementById('bp-sessions');
   if (ses) { if (hora) ses.value = '1'; ses.disabled = hora; }
 }

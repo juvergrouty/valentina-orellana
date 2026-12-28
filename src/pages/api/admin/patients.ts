@@ -30,7 +30,6 @@ export const POST: APIRoute = async ({ request }) => {
   // Datos de la ficha que vienen del formulario (crear y editar).
   const g = (k: string) => (form.get(k) as string | null)?.trim() ?? '';
   const sinRut = form.get('sin_rut') === '1';
-  const noUsaCorreo = form.get('sin_correo') === '1'; // todo por WhatsApp (sinCorreo.ts)
   const datos = (): Record<string, string | boolean | null> => ({
     name:             g('name'),
     email:            g('email').toLowerCase() || null,
@@ -61,20 +60,15 @@ export const POST: APIRoute = async ({ request }) => {
   };
 
   // ── Crear paciente ──────────────────────────────────────────────────────────
-  // Datos mínimos obligatorios (Valentina, 4 oct 2026): nombre completo,
-  // correo, teléfono, dirección, comuna y RUT (o, si es extranjera/o sin RUT,
-  // el documento de su país). Contacto de emergencia opcional desde el 11 oct 2026.
+  // Basta el nombre y el teléfono o el correo (Valentina, 28 dic 2026; antes todo era obligatorio).
+  // Lo que falte queda en los Pendientes de su ficha. Sin correo: todo por WhatsApp (sinCorreo.ts).
   if (action === 'create') {
     const d = datos();
     const faltan: string[] = [];
     if (!d.name) faltan.push('nombre');
+    const noUsaCorreo = !d.email;
+    if (noUsaCorreo && !d.phone) faltan.push('teléfono o correo');
     if (noUsaCorreo) d.email = nuevoCorreoInterno();
-    if (!d.email) faltan.push('correo (o marca «No usa correo»)');
-    if (!d.phone) faltan.push('teléfono');
-    // «No usa correo»: basta nombre y teléfono; lo demás queda en los Pendientes de su ficha.
-    if (!noUsaCorreo && !d.address) faltan.push('dirección');
-    if (!noUsaCorreo && !d.comuna) faltan.push('comuna');
-    if (!noUsaCorreo && (sinRut ? (!d.doc_numero || !d.doc_pais) : !d.rut)) faltan.push(sinRut ? 'documento y país' : 'RUT');
     if (!sinRut && d.rut && !rutValido(String(d.rut))) faltan.push('RUT válido (revisa el dígito verificador)');
     if (telefonoMal()) faltan.push(MSG_TELEFONO);
     if (faltan.length) {
