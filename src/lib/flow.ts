@@ -9,6 +9,7 @@
  *  4. HMAC-SHA256(secretKey, cadena) → firma hexadecimal
  */
 
+import { esCorreoInterno } from './sinCorreo';
 import { createHmac } from 'node:crypto';
 import { secreto } from './secretos';
 
@@ -126,6 +127,8 @@ export async function createPaymentOrder(opts: {
   // Id del medio de pago de Flow (FLOW_MEDIO_BILLETERAS). Sin esto: todos.
   paymentMethod?:   number;
 }): Promise<FlowOrder> {
+  // Flow le manda el comprobante a este correo: el interno de quien no usa correo no sirve (sinCorreo.ts).
+  if (esCorreoInterno(opts.email)) throw new Error('Flow pide un correo real para el comprobante.');
   const base      = opts.baseUrl ?? FLOW_BASE_URL;
   const isSandbox = base === FLOW_URLS.sandbox;
   const apiKey    = isSandbox ? SANDBOX_API_KEY    : API_KEY;

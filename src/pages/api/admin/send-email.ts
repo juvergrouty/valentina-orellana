@@ -1,3 +1,8 @@
+import { correoReal } from '../../../lib/sinCorreo';
+import { textoPasosWhatsapp } from '../../../lib/horaLink';
+import { MARCA_PASOS_WA_HECHO } from '../../../lib/horaLinkUtil';
+import { agregarLineaNotas } from '../../../lib/apigateway';
+import { todayCL } from '../../../lib/dateUtils';
 import type { APIRoute } from 'astro';
 import { supabase } from '../../../lib/supabase';
 import { sendReviewRequestEmail, sendStepsEmail, sendConfirmationToClient, sendReminderEmail, stepsWhatsappText } from '../../../lib/email';
@@ -37,7 +42,7 @@ export const POST: APIRoute = async ({ request, url }) => {
     if (!b) return json({ ok: false, error: 'Sesión no encontrada.' }, 404);
     // Nunca confirmar ni recordar una hora anulada o vencida (auditoría 19 oct 2026): la hora ya se liberó.
     if (b.status === 'cancelled' || b.status === 'expired') return json({ ok: false, error: b.status === 'cancelled' ? 'Esta sesión está anulada: no se envía.' : 'Esta reserva venció sin pagarse: no se envía.' }, 400);
-    if (!b.patient_email) return json({ ok: false, error: 'La sesión no tiene correo del paciente.' }, 400);
+    if (!correoReal(b.patient_email)) return json({ ok: false, error: 'Este paciente no usa correo: mándaselo por WhatsApp.' }, 400);
 
     let serviceName: string | undefined;
     if (b.service_id) {
@@ -98,12 +103,18 @@ export const POST: APIRoute = async ({ request, url }) => {
   if (action === 'steps_whatsapp') {
     if (!bookingId) return json({ ok: false, error: 'Falta la sesión (booking_id).' }, 400);
     const { data: b } = await supabase.from('bookings')
-      .select('patient_name, patient_email, patient_phone').eq('id', bookingId).maybeSingle();
+      .select('patient_name, patient_email, patient_phone, session_type, session_date, session_time, status, notes').eq('id', bookingId).maybeSingle();
     if (!b) return json({ ok: false, error: 'Sesión no encontrada.' }, 404);
     const digits = (b.patient_phone ?? '').replace(/\D/g, '');
     const phone  = digits.length === 9 ? '56' + digits : digits;
     if (phone.length < 10) return json({ ok: false, error: 'El paciente no tiene un teléfono válido.' }, 400);
-    const text = stepsWhatsappText(b.patient_name ?? '', await stepsPageUrl(url.origin));
+    let text = stepsWhatsappText(b.patient_name ?? '', await stepsPageUrl(url.origin));
+    // Sin correo y con la hora ya confirmada: el mensaje lleva también el día, la hora y cómo llegar o
+    // conectarse (lo que a los demás les llega en el correo de confirmación), y el aviso del Inicio se va.
+    if (!correoReal(b.patient_email) && b.status === 'confirmed' && b.session_date !== '2099-12-31' && b.session_date >= todayCL()) {
+      text = await textoPasosWhatsapp(b);
+      await agregarLineaNotas(bookingId, `${MARCA_PASOS_WA_HECHO} ${new Date().toISOString()}`);
+    }
     if (b.patient_email) {
       // Igual exacto sin distinguir mayúsculas: "_" y "%" escapados para que no
       // calcen con el correo de otra paciente (8 oct 2026; mismo patrón que patients.ts).
@@ -112,7 +123,7 @@ export const POST: APIRoute = async ({ request, url }) => {
     return json({ ok: true, waUrl: `https://wa.me/${phone}?text=${encodeURIComponent(text)}` });
   }
 
-  if (!email) return json({ ok: false, error: 'El paciente no tiene correo registrado.' }, 400);
+  if (!correoReal(email)) return json({ ok: false, error: 'Este paciente no usa correo: mándaselo por WhatsApp.' }, 400);
 
   // Leer settings necesarios
   const { data: rows } = await supabase.from('settings').select('key, value')

@@ -1,3 +1,4 @@
+import { correoReal } from '../../../lib/sinCorreo';
 import type { APIRoute } from 'astro';
 import { cronAutorizado } from '../../../lib/cronAuth';
 import { agregarLineaNotas } from '../../../lib/apigateway';
@@ -128,7 +129,7 @@ export const GET: APIRoute = async ({ request }) => {
     // ── Recordatorio por correo (ventana configurable, default 24h) ──────────
     doEmail: {
       if (!emailRemindersOn) { skipped++; break doEmail; }
-      if (!b.patient_email) { skipped++; break doEmail; }
+      if (!correoReal(b.patient_email)) { skipped++; break doEmail; }
       if (b.reminder_email_enabled === false) { skipped++; break doEmail; }
       if (liveNotes.includes(MARKER)) { skipped++; break doEmail; }
       // Solo el día anterior (o el día hábil anterior si ese es domingo o feriado), desde la hora de

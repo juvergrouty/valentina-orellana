@@ -1,5 +1,10 @@
 ---
 export const prerender = false;
+import { enlaceWhatsapp } from '../../../lib/horaLinkUtil';
+import { SITIO, textoPasosWhatsapp } from '../../../lib/horaLink';
+import { stepsPageUrl } from '../../../lib/stepsPage';
+import { stepsWhatsappText } from '../../../lib/email';
+import { correoReal } from '../../../lib/sinCorreo';
 import AdminLayout from '../../../components/admin/AdminLayout.astro';
 import { faltaRutParaBoleta } from '../../../lib/rutFaltanteUtil';
 import { supabase } from '../../../lib/supabase';
@@ -87,9 +92,21 @@ const estadoConsent = estadoConsentimiento({ filas: filasConsent, fichaPareja: p
 const panelEnvioConsent = estadoConsent === 'sin_firma' && !consentimiento ? ID_PANEL_PROPIO : estadoConsent === 'falta_pareja' && pareja.falta ? ID_PANEL_PAREJA : null;
 
 // Datos mínimos de la ficha (Valentina, 4 oct 2026): se avisa si faltan (en la franja Pendientes).
+// No usa correo (28 dic 2026, sinCorreo.ts): se le manda todo por WhatsApp. '' = sin correo real.
+const correoPac = correoReal(patient?.email);
+const usaSoloWhatsapp = !correoPac && !!patient?.phone;
+// Pasos a seguir por WhatsApp: con el día y cómo llegar si tiene una próxima sesión confirmada.
+let waPasos: string | null = null;
+if (usaSoloWhatsapp && !demo) {
+  try {
+    const prox = patientBookings.filter((b) => b.status === 'confirmed' && b.session_date !== '2099-12-31' && b.session_date >= todayCL())
+      .sort((a, b) => `${a.session_date}${a.session_time}`.localeCompare(`${b.session_date}${b.session_time}`))[0];
+    waPasos = enlaceWhatsapp(patient.phone, prox ? await textoPasosWhatsapp(prox as any) : stepsWhatsappText(patient.name ?? '', await stepsPageUrl(SITIO)));
+  } catch (e) { console.error('[ficha] pasos por WhatsApp:', e); }
+}
 const sinRutFicha = patient?.sin_rut === true && !patient?.rut;
 const faltanDatos = [
-  !patient.email && 'correo',
+  !correoPac && !usaSoloWhatsapp && 'correo',
   !patient.phone && 'teléfono',
   !patient.address && 'dirección',
   !patient.comuna && 'comuna',
@@ -99,7 +116,7 @@ const faltanDatos = [
 // ── Franja "Pendientes" (17 oct 2026): solo lo que NO se ha hecho; "Ya está hecho" → historial (0023) ──
 const ultimoRetiroPropio = filasConsent.find((c) => c.revoked_at && Number(c.persona ?? 1) !== 2);
 const pendientesTodos = calcularPendientes({
-  nombre: patient.name, activo: patient.active !== false, email: patient.email,
+  nombre: patient.name, activo: patient.active !== false, email: correoPac || null,
   consentimientoPropio: !!consentimiento, retiroPropio: ultimoRetiroPropio?.revoked_at ?? null,
   faltaPareja: pareja.falta,
   nombrePareja: pareja.estado.retirada ? String(pareja.estado.retirada.signer_name ?? '') : null,
@@ -279,13 +296,14 @@ const desdeNotas = (() => {
         <a href={`https://wa.me/${patient.phone.replace(/\D/g,'')}`} target="_blank"
            class="btn btn-outline btn-sm">WhatsApp</a>
       )}
-      {patient.email && (
+      {waPasos && <a href={waPasos} target="_blank" rel="noopener" class="btn btn-outline btn-sm">Pasos por WhatsApp</a>}
+      {correoPac && (
         <>
           <button type="button" class="btn btn-outline btn-sm send-mail-btn"
-            data-mail-action="steps" data-email={patient.email} data-name={patient.name}>Pasos a seguir</button>
+            data-mail-action="steps" data-email={correoPac} data-name={patient.name}>Pasos a seguir</button>
           {/* Solicitar reseña: oculto (rediseño aprobado 22 nov 2026, Vale no pide más reseñas). */}
           <button type="button" class="btn btn-outline btn-sm send-mail-btn ficha-resena" hidden
-            data-mail-action="review_request" data-email={patient.email} data-name={patient.name}>Solicitar reseña</button>
+            data-mail-action="review_request" data-email={correoPac} data-name={patient.name}>Solicitar reseña</button>
         </>
       )}
       <a href={`/admin/pacientes/${patient.id}/certificado`} target="_blank" class="btn btn-outline btn-sm">Certificado</a>
@@ -320,7 +338,7 @@ const desdeNotas = (() => {
                     <button type="button" class="btn btn-dark pend-btn" data-abrir-envio={p.accion.panel}>Enviar</button>
                   )}
                   {p.accion.tipo === 'pasos' && (
-                    <button type="button" class="btn btn-dark pend-btn send-mail-btn" data-mail-action="steps" data-email={patient.email} data-name={patient.name}>Enviar</button>
+                    <button type="button" class="btn btn-dark pend-btn send-mail-btn" data-mail-action="steps" data-email={correoPac} data-name={patient.name}>Enviar</button>
                   )}
                   {p.accion.tipo === 'ir' && (
                     <a class="btn btn-dark pend-btn" href={p.accion.href}>{p.accion.etiqueta}</a>
@@ -380,7 +398,7 @@ const desdeNotas = (() => {
             </div>
             <div>
               <label class="label" style="display:block;margin-bottom:0.3rem;">Email</label>
-              <input type="email" id="email" class="anclado" name="email" value={patient.email ?? ''} />
+              <input type="email" id="email" class="anclado" name="email" value={correoPac} placeholder={usaSoloWhatsapp ? 'No usa correo: todo por WhatsApp' : ''} />
             </div>
             <div>
               <label class="label" style="display:block;margin-bottom:0.3rem;">Teléfono</label>
@@ -564,7 +582,8 @@ const desdeNotas = (() => {
                       <>
                         <span class="badge badge-confirmed">✓ Boleta {boletaFolio}</span>
                         <button type="button" class="btn btn-outline btn-sm bol-pdf" data-bid={b.id}>PDF</button>
-                        <button type="button" class="btn btn-outline btn-sm bol-email" data-bid={b.id}>Email</button>
+                        {patient.phone && <button type="button" class="btn btn-outline btn-sm bol-wa" data-bid={b.id}>WhatsApp</button>}
+                        {correoPac && <button type="button" class="btn btn-outline btn-sm bol-email" data-bid={b.id}>Email</button>}
                         <select class="bol-causal" data-bid={b.id} style="font-size:0.75rem;padding:0.3rem 0.4rem;">
                           <option value="error_digitacion">Error en la digitación</option>
                           <option value="no_pago">No se efectuó el pago</option>
@@ -596,7 +615,7 @@ const desdeNotas = (() => {
                           onclick={`toggleNota('pay-${i}')`}>💰 Marcar pagado</button>
                         {/* "Paga en consulta" → link de pago (20 oct 2026, ver src/lib/consultaALink.ts): quita la marca y
                             abre la sesión en la agenda con "💳 Cobrar" desplegado para mandarle el link. */}
-                        {enConsulta && b.patient_email && (
+                        {enConsulta && (b.patient_email || b.patient_phone) && (
                           <form method="POST" action="/api/admin/bookings" style="margin:0;display:inline;"
                             onsubmit="return confirm('¿Cambiar esta sesión a link de pago?\n\nDeja de ser «Paga en consulta» y queda como hora por pagar (con el plazo de 24 h antes de la sesión). No cambia la fecha, la hora ni el monto, y no se le envía nada todavía: después se abre la sesión en la agenda con «Cobrar» para que le mandes el link por WhatsApp o correo.')">
                             <input type="hidden" name="action" value="consulta_a_link" />
@@ -610,7 +629,7 @@ const desdeNotas = (() => {
                           style="color:var(--stone);margin-left:auto;order:99;">Anular deuda</button>
                       </>
                     )}
-                    {!isCancelled && b.session_date !== '2099-12-31' && b.patient_email && (
+                    {!isCancelled && b.session_date !== '2099-12-31' && correoReal(b.patient_email) && (
                       <>
                         <button type="button" class="btn btn-outline btn-sm resend-mail" data-action="confirmation" data-bid={b.id}
                           title="Reenviar el correo de confirmación de esta sesión">✉ Confirmación</button>
@@ -1179,10 +1198,28 @@ const desdeNotas = (() => {
     });
     return res.json();
   }
+  // Mensaje de WhatsApp con el link a la boleta. Se muestra como enlace: el celular bloquea abrir WhatsApp
+  // solo después de una consulta. Al tocarlo queda anotada como enviada.
+  async function bolWa(bid, antes) {
+    bolStatus(bid, antes + 'Preparando el mensaje…', '#6b7280');
+    try {
+      const d = await bolPost({ action: 'whatsapp', booking_id: bid });
+      if (!d.ok) { bolStatus(bid, '✕ ' + (d.error ?? 'No se pudo preparar el mensaje'), '#dc2626'); return; }
+      bolStatus(bid, antes, '#15803d');
+      const a = document.createElement('a');
+      a.href = d.waUrl; a.target = '_blank'; a.rel = 'noopener'; a.className = 'btn btn-dark btn-sm';
+      a.textContent = 'Abrir WhatsApp con su boleta';
+      a.addEventListener('click', () => {
+        fetch('/api/admin/hora-link', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: bid, accion: 'boleta_hecha', dato: String(d.folio), redirect: '/admin' }) }).catch(() => {});
+      });
+      document.querySelector(`.bol-status[data-bid="${bid}"]`)?.appendChild(a);
+    } catch { bolStatus(bid, '✕ Error de conexión', '#dc2626'); }
+  }
   document.addEventListener('click', async (e) => {
     const emitir = e.target.closest('.bol-emitir');
     const pdf    = e.target.closest('.bol-pdf');
     const email  = e.target.closest('.bol-email');
+    const wa     = e.target.closest('.bol-wa');
     const anular = e.target.closest('.bol-anular');
 
     if (anular) {
@@ -1217,6 +1254,7 @@ const desdeNotas = (() => {
         }
         else if (d.ok) {
           if (d.enviada) { bolStatus(bid, `✓ Emitida (Folio ${d.folio ?? ''}) y enviada a ${d.enviadaA}`, '#15803d'); setTimeout(() => location.reload(), 2500); }
+          else if (d.porWhatsapp) { await bolWa(bid, `✓ Emitida (Folio ${d.folio ?? ''}). `); }
           else { bolStatus(bid, `⚠ Emitida (Folio ${d.folio ?? ''}) pero el correo no salió: ${d.errorEnvio ?? 'error'}. Se reintentará solo.`, '#b45309'); }
         }
         else { bolStatus(bid, '✕ ' + (d.error ?? 'Error'), '#dc2626'); emitir.disabled = false; }
@@ -1237,6 +1275,8 @@ const desdeNotas = (() => {
         } else { bolStatus(bid, '✕ ' + (d.error ?? 'Sin PDF'), '#dc2626'); }
       } catch { bolStatus(bid, '✕ Error', '#dc2626'); }
     }
+
+    if (wa) await bolWa(wa.dataset.bid, '');
 
     if (email) {
       const bid = email.dataset.bid;

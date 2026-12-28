@@ -1,3 +1,4 @@
+import { correoReal } from '../../../lib/sinCorreo';
 import type { APIRoute } from 'astro';
 import { supabase } from '../../../lib/supabase';
 import { sendBulkEmail, sendBulkTestEmail } from '../../../lib/email';
@@ -49,7 +50,7 @@ export const POST: APIRoute = async (ctx) => {
 
     // Resolver destinatarios: siempre entre pacientes activos con correo.
     const { data: patients } = await supabase.from('patients').select('name, email').eq('active', true);
-    let recipients = (patients ?? []).filter(p => p.email);
+    let recipients = (patients ?? []).filter(p => correoReal(p.email));
     if (target === 'seleccion') recipients = recipients.filter(p => elegidos.has((p.email ?? '').toLowerCase()));
     if (!recipients.length) return redirect(dest + '?error=none_selected');
 

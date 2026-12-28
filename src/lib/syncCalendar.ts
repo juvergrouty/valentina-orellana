@@ -4,6 +4,7 @@
  * Maneja el refresco automático del access_token.
  */
 
+import { correoReal } from './sinCorreo';
 import { supabase } from './supabase';
 import { quitarPrefijoSiHayInvitados, refreshAccessToken, createCalendarEvent, deleteCalendarEvent, updateCalendarEventTime, updateCalendarEventTitle, setCalendarEventPaidState, setCalendarEventVoided, actualizarLugarEvento, UNPAID_PREFIX } from './googleCalendar';
 import { logError, logWarn } from './logger';
@@ -407,7 +408,7 @@ export async function syncBookingToCalendar(booking: BookingForCalendar, opts: {
       // unpaid → reserva aún sin pagar: prefijo "Por pagar" + color rojo; paid →
       // verde. invite:false → sin invitación de Google al paciente (reservas con
       // link de pago: se le invita recién cuando paga, ver markBookingPaidInCalendar).
-      attendeeEmail: opts.invite === false ? undefined : (booking.patient_email || undefined),
+      attendeeEmail: opts.invite === false ? undefined : (correoReal(booking.patient_email) || undefined),
       unpaid:        unpaid === true,
       paid,
       isOnline,
@@ -455,7 +456,7 @@ export async function markBookingPaidInCalendar(bookingId: string, paid: boolean
     if (paid && String(booking.session_type ?? '').includes('online')) {
       await limpiarEnlacePropioDelEvento(bookingId, booking.google_event_id, auth);
     }
-    await setCalendarEventPaidState(auth.token, auth.calendarId, booking.google_event_id, paid, paid && opts.invitar !== false ? (booking.patient_email || undefined) : undefined);
+    await setCalendarEventPaidState(auth.token, auth.calendarId, booking.google_event_id, paid, paid && opts.invitar !== false ? (correoReal(booking.patient_email) || undefined) : undefined);
     return true;
   } catch (e) {
     await logError('calendar/estado-pago', 'No se pudo actualizar el estado de pago del evento de Google Calendar', { bookingId, paid, error: e instanceof Error ? e.message : String(e) });

@@ -1,3 +1,4 @@
+import { correoReal } from '../../lib/sinCorreo';
 import type { APIRoute } from 'astro';
 import { supabase } from '../../lib/supabase';
 import { logError, logInfo } from '../../lib/logger';
@@ -92,7 +93,7 @@ export const POST: APIRoute = async ({ request }) => {
     if (ep) return json({ ok: false, error: 'No se pudo guardar tu firma. Intenta de nuevo.' }, 500);
     const propias = (previas ?? []).filter((f) => personaConsent(f) === 1);
     if (propias.length) {
-      const nueva = identidadFirmante({ id: consent.id, signer_rut: rut, signer_email: patient?.email ?? null, signer_name: name });
+      const nueva = identidadFirmante({ id: consent.id, signer_rut: rut, signer_email: correoReal(patient?.email) || null, signer_name: name });
       if (!propias.some((f) => identidadFirmante(f) === nueva)) {
         let pareja = true; // si no se puede revisar, no se bloquea la firma
         try { pareja = await fichaEsParejaEnBase(consent.patient_id, supabase); } catch { /* deja firmar */ }
@@ -112,7 +113,7 @@ export const POST: APIRoute = async ({ request }) => {
     signed_at:     signedAt,
     signer_name:   name,
     signer_rut:    rut,
-    signer_email:  esPareja2 ? correoPareja : (patient?.email ?? null),
+    signer_email:  esPareja2 ? correoPareja : (correoReal(patient?.email) || null),
     text_snapshot: plainText,
     text_sha256:   sha256(plainText),
     ip:            request.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? null,
@@ -134,7 +135,7 @@ export const POST: APIRoute = async ({ request }) => {
     const fecha = new Date(signedAt).toLocaleString('es-CL', { timeZone: 'America/Santiago', dateStyle: 'long', timeStyle: 'short' });
     const marcadas = CONSENT_OPTIONS.map(o => `${acc[o.key] ? 'Sí' : 'No'} — ${o.titulo}`);
     await sendConsentSignedCopy({
-      to: [...new Set([esPareja2 ? correoPareja : patient?.email, contactEmail].filter(Boolean) as string[])],
+      to: [...new Set([esPareja2 ? correoPareja : correoReal(patient?.email), contactEmail].filter(Boolean) as string[])],
       signerName: name, signerRut: rut, signedAt: fecha, plainText, marcadas,
     });
   } catch (e) {

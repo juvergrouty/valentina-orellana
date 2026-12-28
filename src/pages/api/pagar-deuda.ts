@@ -1,3 +1,5 @@
+import { correoReal, esCorreoInterno } from '../../lib/sinCorreo';
+import { correoValido } from '../../lib/horaLinkUtil';
 import type { APIRoute } from 'astro';
 import { supabase } from '../../lib/supabase';
 import { getTotalOwedByEmail, tagBookingsWithPaymentToken, manualChargeLabel } from '../../lib/debt';
@@ -20,12 +22,21 @@ const SESSION_LABELS: Record<string, string> = {
 // marca pagadas a la vez, cada una con su propia boleta.
 export const POST: APIRoute = async ({ request }) => {
   try {
-    const { patientId, origen, medio } = await request.json();
+    const { patientId, origen, medio, correo: correoEscrito } = await request.json();
     if (!patientId) return Response.json({ error: 'Falta patientId.' }, { status: 400 });
 
     const { data: patient } = await supabase
       .from('patients').select('id, name, email').eq('id', patientId).maybeSingle();
     if (!patient?.email) return Response.json({ error: 'Paciente no encontrado.' }, { status: 404 });
+
+    // Flow exige un correo para su comprobante. Quien no usa correo (sinCorreo.ts) escribe uno solo para eso:
+    // no queda guardado en su ficha.
+    let correoPago = correoReal(patient.email);
+    if (!correoPago) {
+      correoPago = String(correoEscrito ?? '').trim().toLowerCase();
+      if (!correoPago) return Response.json({ necesitaCorreo: true });
+      if (!correoValido(correoPago) || esCorreoInterno(correoPago)) return Response.json({ necesitaCorreo: true, error: 'Ese correo no parece válido, revísalo.' }, { status: 400 });
+    }
 
     // Se vuelve a consultar la deuda AHORA, no se confía en lo que la página
     // mostraba al cargar — evita cobrar de más o de menos si algo cambió entre
@@ -60,7 +71,7 @@ export const POST: APIRoute = async ({ request }) => {
     const order = await createPaymentOrder({
       subject,
       amount,
-      email:           patient.email,
+      email:           correoPago,
       // Flow exige que commerceOrder tenga máximo 45 caracteres — un UUID de
       // paciente + timestamp se pasaba (56). Solo necesita ser único: el
       // webhook nunca busca por esto, busca por el token real de Flow

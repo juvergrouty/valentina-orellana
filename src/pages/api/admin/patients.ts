@@ -1,3 +1,6 @@
+import { todayCL } from '../../../lib/dateUtils';
+import { esCorreoInterno, nuevoCorreoInterno } from '../../../lib/sinCorreo';
+import { fichaPorTelefono } from '../../../lib/adoptarCorreo';
 import type { APIRoute } from 'astro';
 import { emitirBoletasQueEsperabanRut } from '../../../lib/rutFaltante';
 import { normalizarTelefono } from '../../../lib/contacto';
@@ -57,22 +60,21 @@ export const POST: APIRoute = async ({ request }) => {
   };
 
   // ── Crear paciente ──────────────────────────────────────────────────────────
-  // Datos mínimos obligatorios (Valentina, 4 oct 2026): nombre completo,
-  // correo, teléfono, dirección, comuna y RUT (o, si es extranjera/o sin RUT,
-  // el documento de su país). Contacto de emergencia opcional desde el 11 oct 2026.
+  // Basta el nombre y el teléfono o el correo (Valentina, 28 dic 2026; antes todo era obligatorio).
+  // Lo que falte queda en los Pendientes de su ficha. Sin correo: todo por WhatsApp (sinCorreo.ts).
   if (action === 'create') {
     const d = datos();
     const faltan: string[] = [];
     if (!d.name) faltan.push('nombre');
-    if (!d.email) faltan.push('correo');
-    if (!d.phone) faltan.push('teléfono');
-    if (!d.address) faltan.push('dirección');
-    if (!d.comuna) faltan.push('comuna');
-    if (sinRut ? (!d.doc_numero || !d.doc_pais) : !d.rut) faltan.push(sinRut ? 'documento y país' : 'RUT');
+    const noUsaCorreo = !d.email;
+    if (noUsaCorreo && !d.phone) faltan.push('teléfono o correo');
+    if (noUsaCorreo) d.email = nuevoCorreoInterno();
     if (!sinRut && d.rut && !rutValido(String(d.rut))) faltan.push('RUT válido (revisa el dígito verificador)');
     if (telefonoMal()) faltan.push(MSG_TELEFONO);
     if (faltan.length) {
       redirect = withParam(redirect, 'error', `Falta: ${faltan.join(', ')}.`);
+    } else if (noUsaCorreo && await fichaPorTelefono(String(d.phone), String(d.name))) {
+      redirect = withParam(redirect, 'error', 'Ya hay una ficha con ese nombre y ese teléfono. Búscala en la lista: no se creó otra.');
     } else {
       let { error } = await supabase.from('patients').insert(d);
       if (error?.code === '42703') ({ error } = await supabase.from('patients').insert(sinNuevas(d)));
@@ -92,6 +94,8 @@ export const POST: APIRoute = async ({ request }) => {
     for (const k of ['phone', 'emergency_phone'] as const) {
       if (g(k) && g(k) === (guardados[k] ?? '').trim()) d[k] = guardados[k];
     }
+    // Sin correo en la ficha: conserva (o recibe) su correo interno, que es lo que une sus sesiones.
+    if (!d.email) d.email = esCorreoInterno(actual?.email) ? String(actual!.email) : nuevoCorreoInterno();
     if (!sinRut && d.rut && !rutValido(String(d.rut))) {
       redirect = withParam(redirect, 'error', 'El RUT no es válido: revisa los números y el dígito verificador.');
     } else if (telefonoMal(guardados)) {
@@ -111,6 +115,8 @@ export const POST: APIRoute = async ({ request }) => {
         if (viejo && nuevo && viejo !== nuevo) {
           const { error: e2 } = await supabase.from('bookings').update({ patient_email: nuevo }).eq('patient_email', viejo);
           if (e2) redirect = withParam(redirect, 'error', `Se guardó la ficha, pero no se pudieron mover sus sesiones al correo nuevo: ${e2.message}`);
+          // Empezó a usar correo: sus próximas sesiones vuelven a tener recordatorio automático.
+          else if (esCorreoInterno(viejo) && !esCorreoInterno(nuevo)) await supabase.from('bookings').update({ reminder_email_enabled: true }).eq('patient_email', nuevo).gte('session_date', todayCL());
         }
         // RUT escrito en la ficha (23 nov 2026, aviso obligatorio de RUT): las boletas de sus sesiones
         // pagadas que lo esperaban salen solas, con la fecha del pago.

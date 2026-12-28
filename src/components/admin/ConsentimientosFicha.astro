@@ -13,6 +13,7 @@
 // (consents.persona = 2, 0021); en la consulta, QR grande generado en el servidor (se revisa sola la
 // firma mientras está abierto); antes de la sesión, WhatsApp (texto prellenado, sin número), Copiar
 // link y Correo (solo para ese envío; no queda en la ficha).
+import { correoReal } from '../../lib/sinCorreo';
 import { vigente, type ConsentRow } from '../../lib/consent';
 import { identidadFirmante, evaluarConsentimientos, textoMotivo } from '../../lib/transcriptor/consentimiento';
 import { anexosDeConsentimientos, TITULO_ANEXO, type AnexoConsentimiento } from '../../lib/transcriptor/avisoV2';
@@ -168,7 +169,7 @@ const nombrePareja = pareja.estado.retirada ? String(pareja.estado.retirada.sign
               <div class="cp-botones">
                 <button type="button" class="btn btn-dark cf-btn consent-btn" data-consent-action="whatsapp" disabled={!patient.phone} title={patient.phone ? '' : 'Falta el teléfono en la ficha'}>Enviar por WhatsApp</button>
                 <button type="button" class="btn btn-outline cf-btn consent-btn" data-consent-action="link">Copiar link</button>
-                <button type="button" class="btn btn-outline cf-btn consent-btn" data-consent-action="email" disabled={!patient.email} title={patient.email ? '' : 'Falta el correo en la ficha'}>Enviar por correo</button>
+                <button type="button" class="btn btn-outline cf-btn consent-btn" data-consent-action="email" disabled={!correoReal(patient.email)} title={correoReal(patient.email) ? '' : 'Falta el correo en la ficha'}>Enviar por correo</button>
               </div>
             </div>
           )}
@@ -221,7 +222,7 @@ const nombrePareja = pareja.estado.retirada ? String(pareja.estado.retirada.sign
           <div class="cp-botones">
             <button type="button" class="btn btn-dark cf-btn consent-btn" data-consent-action="whatsapp" disabled={!patient.phone} title={patient.phone ? '' : 'Falta el teléfono en la ficha'}>Enviar por WhatsApp</button>
             <button type="button" class="btn btn-outline cf-btn consent-btn" data-consent-action="link">Copiar link</button>
-            <button type="button" class="btn btn-outline cf-btn consent-btn" data-consent-action="email" disabled={!patient.email} title={patient.email ? '' : 'Falta el correo en la ficha'}>Enviar por correo</button>
+            <button type="button" class="btn btn-outline cf-btn consent-btn" data-consent-action="email" disabled={!correoReal(patient.email)} title={correoReal(patient.email) ? '' : 'Falta el correo en la ficha'}>Enviar por correo</button>
           </div>
         </div>
       </li>

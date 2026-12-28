@@ -1,3 +1,5 @@
+import { correoReal, esCorreoInterno } from '../../lib/sinCorreo';
+import { adoptarCorreoReal, asegurarCorreoInterno } from '../../lib/adoptarCorreo';
 import type { APIRoute } from 'astro';
 import { supabase } from '../../lib/supabase';
 import { horaPorToken } from '../../lib/horaLink';
@@ -24,7 +26,7 @@ export const prerender = false;
 // POST /api/hora — página pública /hora/<token> (22 nov 2026, src/lib/horaLink.ts).
 // { token, accion: 'flow' | 'sumup' | 'estado' | 'datos', ... }
 // - flow: crea la orden de Flow por ESA sesión. Flow exige un correo: si la reserva no tiene, la
-//   página lo pide (necesitaCorreo) y se guarda en la reserva.
+//   página lo pide (necesitaCorreo) solo para el comprobante; se guarda si la persona lo marca (guardarCorreo).
 // - sumup: link de pago de SumUp (el mismo del panel, crearLinkSumUp).
 // - estado: ¿ya está pagada? (y revisa el link de SumUp para no esperar al cron).
 // - datos: formulario OPCIONAL después de pagar (RUT, dirección, comuna, correo). Con RUT y la
@@ -79,15 +81,16 @@ export const POST: APIRoute = async ({ request }) => {
     }
 
     // Flow: el correo de la reserva o el que escribe la paciente aquí.
-    let correo = (h.patient_email ?? '').trim().toLowerCase();
+    // Quien no usa correo (correo interno, sinCorreo.ts) escribe uno solo para el comprobante de Flow: no
+    // queda en su ficha, salvo que marque que es suyo y quiere recibir ahí también la confirmación.
+    let correo = correoReal(h.patient_email).toLowerCase();
     const nuevo = String(body.correo ?? '').trim().toLowerCase();
     if (!correo) {
       if (!nuevo) return json({ necesitaCorreo: true });
       if (!correoValido(nuevo)) return json({ error: 'Ese correo no parece válido, revísalo.', necesitaCorreo: true }, 400);
-      const { error } = await supabase.from('bookings').update({ patient_email: nuevo, reminder_email_enabled: true }).eq('id', h.id).or('patient_email.is.null,patient_email.eq.');
-      if (error) return json({ error: 'No se pudo guardar tu correo. Intenta de nuevo.' }, 500);
       correo = nuevo;
-      await upsertPatientFromBooking({ patient_name: h.patient_name, patient_email: correo, patient_phone: h.patient_phone, rut: h.patient_rut }).catch(() => null);
+      const interno = await asegurarCorreoInterno(h).catch(() => null);
+      if (interno && body.guardarCorreo === true) await adoptarCorreoReal(interno, nuevo).catch(() => false);
     }
 
     const { data: rows } = await supabase.from('settings').select('key, value').in('key', ['flow_env', 'flow_enabled']);
@@ -136,21 +139,16 @@ export const POST: APIRoute = async ({ request }) => {
 
     const cambios: Record<string, unknown> = {};
     if (rut && !h.patient_rut) cambios.patient_rut = rut;
-    if (correoNuevo && !h.patient_email) { cambios.patient_email = correoNuevo; cambios.reminder_email_enabled = true; }
-    // Correo escrito aquí que ya es de otra ficha: se guarda en la reserva, pero no se completa esa
-    // ficha ni se muestra su consentimiento (no se puede saber si es la misma persona).
-    let fichaAjena = false;
-    if (correoNuevo && !h.patient_email) {
-      const { data: ya } = await supabase.from('patients').select('id').eq('email', correoNuevo).maybeSingle();
-      fichaAjena = !!ya;
-    }
     if (Object.keys(cambios).length) {
       const { error } = await supabase.from('bookings').update(cambios).eq('id', h.id);
       if (error) return json({ error: 'No se pudieron guardar tus datos. Intenta de nuevo.' }, 500);
     }
-    const correo = (h.patient_email || correoNuevo || '').toLowerCase();
+    // Sin correo: su ficha va con el correo interno. Si escribió uno aquí, pasa a ser el suyo (y le llega la
+    // boleta), salvo que ya sea de otra ficha: no se puede saber si es la misma persona, así que no se mezcla.
+    let correo = (await asegurarCorreoInterno(h).catch(() => null)) ?? '';
+    if (correoNuevo && esCorreoInterno(correo) && await adoptarCorreoReal(correo, correoNuevo).catch(() => false)) correo = correoNuevo;
     let fichaId: string | null = null;
-    if (correo && !fichaAjena) {
+    if (correo) {
       fichaId = await upsertPatientFromBooking({
         patient_name: h.patient_name, patient_email: correo, patient_phone: h.patient_phone,
         rut: rut || h.patient_rut, address: direccion, comuna, sin_rut: sinRut && !rut,
@@ -175,7 +173,7 @@ export const POST: APIRoute = async ({ request }) => {
         if (!vigente((filas ?? []) as ConsentRow[])) consentimiento = consentUrl(site, (await getOrCreatePendingConsent(fichaId)).token);
       } catch { consentimiento = null; }
     }
-    return json({ ok: true, boleta, consentimiento });
+    return json({ ok: true, boleta, consentimiento, porWhatsapp: !correoReal(correo) });
   }
 
   return json({ error: 'Pedido no válido.' }, 400);

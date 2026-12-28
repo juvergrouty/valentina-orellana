@@ -1,3 +1,4 @@
+import { MARCA_BOLETA_WA_ENVIADA, MARCA_RECORDATORIO_WA_HECHO } from '../../../lib/sinCorreo';
 import type { APIRoute } from 'astro';
 import { agregarLineaNotas } from '../../../lib/apigateway';
 import { rutaInterna } from '../../../lib/rutaInterna';
@@ -17,7 +18,16 @@ const MARCAS: Record<string, string> = {
 export const POST: APIRoute = async ({ request, redirect }) => {
   const form = await request.formData();
   const id = String(form.get('id') ?? '');
-  const marca = MARCAS[String(form.get('accion') ?? '')];
+  const accion = String(form.get('accion') ?? '');
+  // Paciente sin correo (28 dic 2026, avisosSinCorreo.ts): llevan la fecha de la sesión o el folio.
+  const dato = String(form.get('dato') ?? '');
+  if (/^[0-9a-f-]{36}$/i.test(id) && ((accion === 'recordatorio_hecho' && /^\d{4}-\d{2}-\d{2}$/.test(dato)) || (accion === 'boleta_hecha' && /^\d{1,9}$/.test(dato)))) {
+    const linea = accion === 'boleta_hecha' ? `${MARCA_BOLETA_WA_ENVIADA} ${new Date().toISOString()} ${dato}` : `${MARCA_RECORDATORIO_WA_HECHO} ${dato}`;
+    const quedo = await agregarLineaNotas(id, linea);
+    const d = rutaInterna(form.get('redirect'), '/admin');
+    return redirect(quedo ? d : d + (d.includes('?') ? '&' : '?') + 'error=aviso_guardar', 303);
+  }
+  const marca = MARCAS[accion];
   const destino = rutaInterna(form.get('redirect'), '/admin');
   if (!/^[0-9a-f-]{36}$/i.test(id) || !marca) return redirect(destino, 303);
   const ok = await agregarLineaNotas(id, `${marca} ${new Date().toISOString()}`);

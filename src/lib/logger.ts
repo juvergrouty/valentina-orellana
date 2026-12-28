@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { esCorreoInterno } from './sinCorreo';
 
 type Level = 'info' | 'warn' | 'error';
 
@@ -18,6 +19,8 @@ export const logError = (ctx: string, msg: string, data?: unknown) => log('error
 
 /** Registra el resultado de un envío de correo (aparece en /admin/logs). */
 export function logEmail(context: string, to: string, subject: string, ok: boolean, errorMsg?: string) {
+  // Paciente sin correo: no se esperaba que saliera, así que no cuenta como correo fallido.
+  if (!ok && esCorreoInterno(to)) return Promise.resolve();
   return log(
     ok ? 'info' : 'error',
     context,

@@ -17,7 +17,7 @@ import { normalizarTelefono } from './contacto';
 import { chocaConOtraSesion, revisarHora, type EstadoGoogleConsulta } from './disponibilidad';
 import { marcarRevisarAgenda } from './revisarAgenda';
 import { syncBookingToCalendar, deleteBookingFromCalendar } from './syncCalendar';
-import { upsertPatientFromBooking } from './patients';
+import { upsertPatientFromBooking, type DatosFicha } from './patients';
 import { agregarLineaNotas, cambiarNotas, folioVigente } from './apigateway';
 import { hoursUntilSessionCL, todayCL } from './dateUtils';
 import { sendExpiredBookingAdminAlert, ADMIN_EMAIL_FALLBACK, sendPaymentLinkEmail } from './email';
@@ -26,9 +26,11 @@ import { stepsPageUrl } from './stepsPage';
 import { meetDeNotas, normalizarMeet } from './enlaceSesion';
 import { conEstacionamiento } from '../data/consulta';
 import { origenManual, utmEnUrl } from './origen';
+import { mismaPersona } from './mismaPersona';
+import { correoReal, esCorreoInterno, nuevoCorreoInterno } from './sinCorreo';
 import {
   MARCA_HORA_LINK, MARCA_HORA_VENCIDA, MARCA_HORA_VENCIDA_VISTA, MARCA_PASOS_WA_ENVIADOS, MARCA_PASOS_WA_PENDIENTE, MARCA_PASOS_WA_APAGADO, MOTIVO_WA_APAGADO,
-  MARCA_PASOS_WA_HECHO, MARCA_BOLETA_DATOS, MARCA_BOLETA_DATOS_OCULTA, MARCA_PLAZO_VENCIDO, MARCA_PLAZO_VISTO, mensajeRecordatorioHora,
+  MARCA_PASOS_WA_HECHO, MARCA_PLAZO_VENCIDO, MARCA_PLAZO_VISTO, mensajeRecordatorioHora,
   calcularVence, correoValido, mensajeHoraWhatsapp, mensajePasosWhatsapp, origenValido, retencionHoras, tieneMarca,
   enlaceWhatsapp, esHoraLink, type OrigenHora,
 } from './horaLinkUtil';
@@ -60,6 +62,8 @@ export type CrearHoraInput = {
   origen: OrigenHora | string;
   /** Solo si el servicio es "ambos": 'online' | 'presencial'. */
   modalidad?: 'online' | 'presencial' | null;
+  /** Datos opcionales de su ficha que Vale ya tiene (solo el panel). No pisan los de una ficha que ya existe. */
+  ficha?: Pick<DatosFicha, 'rut' | 'sin_rut' | 'address' | 'comuna' | 'emergency_name' | 'emergency_phone' | 'doc_tipo' | 'doc_numero' | 'doc_pais'>;
   /** Precio distinto al del servicio (solo el panel). */
   monto?: number | null;
   /**
@@ -98,8 +102,8 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
 
   if (!nombre) return { ok: false, error: 'Falta el nombre.', codigo: 'datos' };
   if (telRaw && !telefono) return { ok: false, error: 'Revisa el teléfono: en Chile son 9 dígitos (ej. 9 1234 5678); de otro país, con + y el código.', codigo: 'datos' };
-  if (correo && !correoValido(correo)) return { ok: false, error: 'Revisa el correo: no parece válido.', codigo: 'datos' };
-  if (!telefono && !correo) return { ok: false, error: 'Falta el teléfono o el correo (basta uno).', codigo: 'datos' };
+  if (correo && !esCorreoInterno(correo) && !correoValido(correo)) return { ok: false, error: 'Revisa el correo: no parece válido.', codigo: 'datos' };
+  if (!telefono && !correoReal(correo)) return { ok: false, error: 'Falta el teléfono o el correo (basta uno).', codigo: 'datos' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fecha ?? '') || !/^\d{2}:\d{2}$/.test(String(input.hora ?? '').slice(0, 5))) {
     return { ok: false, error: 'Falta la fecha o la hora.', codigo: 'datos' };
   }
@@ -148,23 +152,29 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
   if (choca && !cruceAceptado) return { ok: false, error: 'Esa hora se cruza con otra sesión.', codigo: 'ocupada' };
 
   // ── Ficha existente (por correo o por teléfono): su RUT permite que la boleta salga sola ──
-  let rut: string | null = null;
+  let rut: string | null = input.ficha?.rut || null;
   let correoFinal = correo;
   let telFinal = telefono ?? '';
   try {
-    let ficha: { email: string | null; phone: string | null; rut: string | null } | null = null;
-    if (correo) ({ data: ficha } = await supabase.from('patients').select('email, phone, rut').eq('email', correo).maybeSingle());
+    let ficha: { name?: string | null; email: string | null; phone: string | null; rut: string | null } | null = null;
+    if (correo) ({ data: ficha } = await supabase.from('patients').select('name, email, phone, rut').eq('email', correo).maybeSingle());
     if (!ficha && telefono) {
       const ult8 = telefono.replace(/\D/g, '').slice(-8);
-      const { data: cands } = await supabase.from('patients').select('email, phone, rut').ilike('phone', `%${ult8.slice(0, 4)}%${ult8.slice(4)}%`).limit(10);
-      ficha = (cands ?? []).find((p) => normalizarTelefono(p.phone) === telefono) ?? null;
+      const { data: cands } = await supabase.from('patients').select('name, email, phone, rut').ilike('phone', `%${ult8.slice(0, 4)}%${ult8.slice(4)}%`).limit(10);
+      // Un teléfono puede ser de dos personas (pareja, familia): primero la que calza por nombre. Una ficha
+      // sin correo solo se reutiliza si es la misma persona (sinCorreo.ts).
+      const mismoTel = (cands ?? []).filter((p) => normalizarTelefono(p.phone) === telefono);
+      ficha = mismoTel.find((p) => mismaPersona(p.name ?? '', nombre)) ?? mismoTel.find((p) => correoReal(p.email)) ?? null;
     }
     if (ficha) {
-      rut = ficha.rut?.trim() || null;
+      rut = ficha.rut?.trim() || rut;
       if (!correoFinal && ficha.email) correoFinal = String(ficha.email).toLowerCase();
       if (!telFinal && ficha.phone) telFinal = normalizarTelefono(ficha.phone) ?? ficha.phone;
     }
   } catch (e) { console.error('[horaLink] ficha:', e); }
+
+  // No usa correo (28 dic 2026): correo interno, para que tenga ficha, boleta y consentimiento como todos.
+  if (!correoFinal) correoFinal = nuevoCorreoInterno();
 
   const token = randomBytes(18).toString('base64url'); // 24 caracteres
   const origenReserva = origenManual({ canal: input.canal, utm: input.utm, via: origen });
@@ -181,7 +191,7 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
     // Del panel: no vence a los 30 min (expireBooking.ts) y se puede cobrar (debt.ts/esCobrable).
     // Su propio plazo es link_vence_at (vencerHorasLink).
     created_by_admin: true,
-    reminder_email_enabled: !!correoFinal, whatsapp_reminder_enabled: false,
+    reminder_email_enabled: !!correoReal(correoFinal), whatsapp_reminder_enabled: false,
     evaluation_email_enabled: false, review_email_enabled: false,
     link_token: token, link_vence_at: vence.toISOString(), link_canal: canal,
     // Origen (revisión diaria de anuncios): canal elegido y UTM, en la misma columna que las reservas web.
@@ -200,15 +210,14 @@ export async function crearHoraConLink(input: CrearHoraInput): Promise<CrearHora
   if (origen !== 'panel') await marcarRevisarAgenda(String(b.id), googleAlCrear, `hora-link/${origen}`);
   // Evento en Google Calendar ya (rojo "Por pagar", sin invitar hasta que pague), como el link de pago del panel.
   try { await syncBookingToCalendar(b, { unpaid: true, invite: false }); } catch (e) { console.error('[horaLink] calendario:', e); }
-  // Con correo: ficha desde ya (la página /pagar, la boleta y el consentimiento la usan). Sin correo no hay ficha
-  // hasta que la paciente o Vale agreguen uno (la reserva igual sale en la agenda con nombre y teléfono).
-  if (correoFinal) await upsertPatientFromBooking({ patient_name: nombre, patient_email: correoFinal, patient_phone: telFinal, rut }).catch(() => null);
+  // Ficha desde ya (la página /pagar, la boleta y el consentimiento la usan), también si no usa correo.
+  await upsertPatientFromBooking({ patient_name: nombre, patient_email: correoFinal, patient_phone: telFinal, ...(input.ficha ?? {}), rut }).catch(() => null);
 
   const url = utmEnUrl(`${site}/hora/${token}`, input.utm);
   const online = modalidad === 'online';
   const mensajeWhatsapp = mensajeHoraWhatsapp({ nombre, fecha: input.fecha, hora, online, url, venceIso: vence.toISOString(), monto });
   let correoEnviado = false;
-  if (canal === 'correo' && correoFinal && input.enviarCorreo !== false) {
+  if (canal === 'correo' && correoReal(correoFinal) && input.enviarCorreo !== false) {
     try {
       const r = await sendPaymentLinkEmail({ patientName: nombre, patientEmail: correoFinal, serviceName: svc.name, amount: monto, sessionDate: input.fecha, sessionTime: hora, paymentUrl: url });
       correoEnviado = r.sent;
@@ -307,7 +316,7 @@ export async function vencerHorasLink(hastaMs = Date.now() + 20_000): Promise<{ 
       const url = b.link_token ? `${SITIO}/hora/${b.link_token}` : '';
       const texto = mensajeRecordatorioHora({ nombre: b.patient_name, fecha: b.session_date, hora: String(b.session_time).slice(0, 5), url, monto: b.amount });
       let via: 'whatsapp' | 'correo' | 'nada' | 'sesion' = minutosASesion < 30 ? 'sesion' : 'nada';
-      if (via === 'nada' && b.patient_email && url) {
+      if (via === 'nada' && correoReal(b.patient_email) && url) {
         try {
           const r = await sendPaymentLinkEmail({ patientName: b.patient_name, patientEmail: b.patient_email, serviceName: 'Sesión', amount: b.amount, sessionDate: b.session_date, sessionTime: String(b.session_time).slice(0, 5), paymentUrl: url });
           if (r.sent) via = 'correo';
@@ -336,7 +345,7 @@ export async function vencerHorasLink(hastaMs = Date.now() + 20_000): Promise<{ 
     }
     try {
       await sendExpiredBookingAdminAlert({
-        patient_name: b.patient_name, patient_email: b.patient_email || b.patient_phone || '',
+        patient_name: b.patient_name, patient_email: correoReal(b.patient_email) || b.patient_phone || '',
         session_date: b.session_date, session_time: String(b.session_time ?? '').slice(0, 5),
       }, notifRow?.value || ADMIN_EMAIL_FALLBACK);
     } catch (e) { console.error('[horaLink] aviso vencida:', e); }
@@ -360,7 +369,7 @@ export async function enviarPasosWhatsapp(b: { id: string; patient_name: string;
   if (!(await getWhatsappConfig())) {
     const iso = new Date().toISOString();
     // Con correo: nada que hacer (la confirmación va por correo). Sin correo: Vale los manda ella.
-    await agregarLineaNotas(b.id, b.patient_email ? `${MARCA_PASOS_WA_APAGADO} ${iso}` : `${MARCA_PASOS_WA_PENDIENTE} ${iso} ${MOTIVO_WA_APAGADO}`);
+    await agregarLineaNotas(b.id, correoReal(b.patient_email) ? `${MARCA_PASOS_WA_APAGADO} ${iso}` : `${MARCA_PASOS_WA_PENDIENTE} ${iso} ${MOTIVO_WA_APAGADO}`);
     return 'apagado';
   }
   const texto = await textoPasosWhatsapp(b);
@@ -387,7 +396,17 @@ export async function enviarPasosWhatsapp(b: { id: string; patient_name: string;
   return enviado ? 'enviado' : 'pendiente';
 }
 
-async function datosPasos(): Promise<{ direccion: string | null; pasosUrl: string | null }> {
+/** Deja listo en el Inicio el mensaje de WhatsApp con la confirmación y los pasos (paciente sin correo). Nunca lanza. */
+export async function dejarPasosWhatsapp(bookingId: string): Promise<void> {
+  try {
+    const { data: b } = await supabase.from('bookings')
+      .select('id, patient_name, patient_phone, patient_email, session_type, session_date, session_time, notes').eq('id', bookingId).maybeSingle();
+    if (!b || !b.patient_phone || correoReal(b.patient_email) || b.session_date === '2099-12-31' || b.session_date < todayCL()) return;
+    await enviarPasosWhatsapp(b);
+  } catch (e) { console.error('[horaLink] pasos por WhatsApp:', e); }
+}
+
+export async function datosPasos(): Promise<{ direccion: string | null; pasosUrl: string | null }> {
   const { data: addr } = await supabase.from('settings').select('value').eq('key', 'clinic_address').maybeSingle();
   const direccion = addr?.value?.trim() ? conEstacionamiento(addr.value.trim()) : null;
   let pasosUrl: string | null = null;

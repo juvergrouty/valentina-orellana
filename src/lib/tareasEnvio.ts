@@ -18,6 +18,7 @@
 //     enviar y antes de marcar "hecha";
 //   · el evento de Calendar usa un id fijo derivado de la reserva;
 //   · la boleta tiene su propio candado (emitBoletaParaReserva).
+import { correoReal } from './sinCorreo';
 import { supabase } from './supabase';
 import { logError, logWarn } from './logger';
 import { sendConfirmationToClient, sendNotificationToAdmin, ADMIN_EMAIL_FALLBACK } from './email';
@@ -170,10 +171,12 @@ export async function ejecutarTarea(bookingId: string, nombre: string): Promise<
         // Hora con link agendada con teléfono (22 nov 2026, horaLink.ts): lo imprescindible (fecha,
         // cómo llegar o conectarse y Pasos a seguir) va por WhatsApp, una sola vez. Nunca hace fallar
         // esta tarea: si WhatsApp no está disponible, Vale ve en el Inicio el botón para mandarlo ella.
-        if (esHoraLink(b.notes) && b.patient_phone && (b.link_canal === 'whatsapp' || !b.patient_email)) {
+        // Paciente sin correo (28 dic 2026): igual, venga de una hora con link o no.
+        const sinCorreo = !correoReal(b.patient_email);
+        if (b.patient_phone && (sinCorreo || (esHoraLink(b.notes) && b.link_canal === 'whatsapp'))) {
           try { await enviarPasosWhatsapp(b); } catch (e) { console.error('[envios] pasos por WhatsApp:', e); }
         }
-        if (!b.patient_email) return { ok: true, descartada: true, nota: 'sin correo' };
+        if (sinCorreo) return { ok: true, descartada: true, nota: 'sin correo' };
         const r = await sendConfirmationToClient(await datosCorreo(), { idempotencyKey: llave });
         return r.sent ? { ok: true, nota: r.reason } : { ok: false, error: r.reason };
       }
@@ -236,7 +239,7 @@ export async function ejecutarTarea(bookingId: string, nombre: string): Promise<
         if (!res.ok) {
           const esFaltaRut = (res.error ?? '').toLowerCase().includes('rut');
           await logWarn('flow/boleta-automatica', esFaltaRut
-            ? `Boleta no emitida: falta el RUT de ${b.patient_name} (${b.patient_email}). Agrégalo en su ficha y emite la boleta manualmente desde el calendario.`
+            ? `Boleta no emitida: falta el RUT de ${b.patient_name}${correoReal(b.patient_email) ? ` (${b.patient_email})` : ''}. Agrégalo en su ficha y emite la boleta manualmente desde el calendario.`
             : esPagoDelPanel(nombre) ? `Boleta no emitida al marcar como pagado: ${res.error}` : `Boleta no emitida automáticamente: ${res.error}`,
             { bookingId, patientEmail: b.patient_email, error: res.error });
         }

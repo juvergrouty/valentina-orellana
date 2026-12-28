@@ -1,5 +1,6 @@
 ---
 export const prerender = false;
+import { correoReal } from '../../lib/sinCorreo';
 import { conEstacionamiento } from '../../data/consulta';
 import { leerHorasExtra } from '../../lib/horasExtra';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
@@ -439,6 +440,7 @@ const paymentLink  = Astro.url.searchParams.get('payment_link');
 const plPhoneRaw   = (Astro.url.searchParams.get('pl_phone') ?? '').replace(/\D/g, '');
 // 9 dígitos = celular chileno sin código; si no, ya trae el código de país.
 const plPhoneWa    = plPhoneRaw.length === 9 ? '56' + plPhoneRaw : plPhoneRaw;
+const plSinCorreo  = Astro.url.searchParams.get('pl_sin_correo') === '1';
 const plWaSent     = Astro.url.searchParams.get('pl_wa_sent') === '1';
 // Sesión futura marcada pagada: la boleta sale sola ese día (8 oct 2026).
 const boletaProgramada   = Astro.url.searchParams.get('boleta_programada') ?? '';
@@ -479,13 +481,13 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
     (function () {
       if (!window.matchMedia('(max-width: 768px)').matches) return;
       var q = new URLSearchParams(location.search);
-      var pasa = ['w', 'fecha', 'payment_link', 'pl_phone', 'pl_nombre', 'pl_fecha', 'pl_hora', 'pl_wa_sent', 'agendada', 'fecha_ag'];
+      var pasa = ['w', 'fecha', 'payment_link', 'pl_phone', 'pl_nombre', 'pl_fecha', 'pl_hora', 'pl_wa_sent', 'pl_sin_correo', 'agendada', 'fecha_ag'];
       var otros = Array.from(q.keys()).filter(function (k) { return pasa.indexOf(k) < 0; });
       if (otros.length) return;
       var d = new URLSearchParams();
       var f = q.get('fecha_ag') || q.get('pl_fecha') || q.get('fecha');
       if (f && /^\d{4}-\d{2}-\d{2}$/.test(f)) d.set('fecha', f);
-      ['payment_link', 'pl_phone', 'pl_nombre', 'pl_fecha', 'pl_hora', 'pl_wa_sent', 'agendada'].forEach(function (k) { if (q.get(k)) d.set(k, q.get(k)); });
+      ['payment_link', 'pl_phone', 'pl_nombre', 'pl_fecha', 'pl_hora', 'pl_wa_sent', 'pl_sin_correo', 'agendada'].forEach(function (k) { if (q.get(k)) d.set(k, q.get(k)); });
       location.replace('/admin/agenda-dia' + (d.toString() ? '?' + d.toString() : ''));
     })();
   </script>
@@ -565,9 +567,6 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
       )}
       {errorParam === 'hora_link' && (
         <div class="cal-error-banner">⚠ No se creó la hora con link{errorDetail ? `: ${errorDetail}` : ''}. No se agendó nada.</div>
-      )}
-      {errorParam === 'missing_patient_data' && (
-        <div class="cal-error-banner">⚠ Para crear una paciente nueva faltan datos: correo, teléfono, dirección, comuna y RUT (o documento si no tiene RUT). No se agendó nada.</div>
       )}
       {errorParam === 'telefono_invalido' && (
         <div class="cal-error-banner">⚠ Revisa el teléfono: en Chile son 9 dígitos (ej. 9 1234 5678); si es de otro país, escríbelo con + y el código (ej. +1 305 555 1234). No se agendó nada.</div>
@@ -760,7 +759,7 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
     {paymentLink && (
       <div style="margin:0.6rem 1rem;padding:0.75rem 1rem;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
         <span style="font-size:0.85rem;color:#166534;font-weight:600;">
-          ✓ Cita creada. Link de pago enviado por correo{plWaSent ? ' y por WhatsApp' : ''}.
+          {plSinCorreo ? `✓ Cita creada.${plWaSent ? ' Link de pago enviado por WhatsApp.' : ' No usa correo: mándale el link de pago por WhatsApp.'}` : `✓ Cita creada. Link de pago enviado por correo${plWaSent ? ' y por WhatsApp' : ''}.`}
         </span>
         <a href={paymentLink} target="_blank" rel="noopener" class="btn btn-outline btn-sm">Abrir link de pago</a>
         {plWaUrl && <a href={plWaUrl} target="_blank" rel="noopener" class="btn btn-outline btn-sm">Enviar por WhatsApp</a>}
@@ -838,7 +837,7 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
                 data-booking={JSON.stringify({
                   id: b.id,
                   patient_name:   b.patient_name,
-                  patient_email:  b.patient_email,
+                  patient_email:  correoReal(b.patient_email), // '' si no usa correo (sinCorreo.ts)
                   patient_phone:  b.patient_phone,
                   session_type:   b.session_type,
                   session_date:   b.session_date,
@@ -946,7 +945,7 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
           <select name="patient_id" id="bp-patient-sel" required>
             <option value="">Selecciona una opción...</option>
             {patientList.map(p => (
-              <option value={p.id} data-email={p.email ?? ''} data-phone={p.phone ?? ''}>
+              <option value={p.id} data-email={correoReal(p.email)} data-phone={p.phone ?? ''}>
                 {p.name}
               </option>
             ))}
@@ -962,18 +961,18 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
           </div>
           <div class="bp-field-row">
             <div class="bp-field">
-              <label>Teléfono <span class="bp-req">*</span></label>
+              <label>Teléfono</label>
               <input type="tel" name="patient_phone" id="bp-pphone" data-validar-telefono placeholder="+56 9 XXXX XXXX">
             </div>
             <div class="bp-field">
-              <label>Correo <span class="bp-req">*</span></label>
-              <input type="email" name="patient_email" id="bp-pemail" placeholder="correo@mail.cl">
+              <label>Correo</label>
+              <input type="email" name="patient_email" id="bp-pemail" placeholder="Vacío si no usa">
             </div>
           </div>
-          <p id="bp-hora-nota" class="bp-hora-nota" style="display:none">Basta el nombre y el teléfono o el correo. El RUT, la dirección y la comuna se los pides en la consulta (o te los deja en la página después de pagar).</p>
-          <div id="bp-ficha-extra">
+          <p class="bp-hora-nota">Basta el nombre y el teléfono (o el correo). Lo que no tengas ahora déjalo vacío: queda en los pendientes de su ficha. Sin correo, los mensajes te quedan listos para WhatsApp. Para la boleta vas a necesitar su RUT.</p>
+          <div>
           <div class="bp-field">
-            <label>RUT *</label>
+            <label>RUT</label>
             <input type="text" name="patient_rut" id="bp-prut" data-rut maxlength="12" placeholder="12.345.678-9">
             <label style="display:flex;align-items:center;gap:0.4rem;margin-top:0.35rem;font-size:0.75rem;color:var(--stone);cursor:pointer;">
               <input type="checkbox" name="sin_rut" id="bp-sin-rut" value="1" style="width:auto;"> No tiene RUT (extranjera/o)
@@ -981,25 +980,25 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
           </div>
           <div id="bp-doc" class="bp-field-row" style="display:none">
             <div class="bp-field">
-              <label>Documento *</label>
+              <label>Documento</label>
               <select name="doc_tipo"><option>Pasaporte</option><option>Documento de identidad</option><option>Otro</option></select>
             </div>
             <div class="bp-field">
-              <label>Número *</label>
+              <label>Número</label>
               <input type="text" name="doc_numero" id="bp-doc-numero">
             </div>
             <div class="bp-field">
-              <label>País *</label>
+              <label>País</label>
               <input type="text" name="doc_pais" id="bp-doc-pais">
             </div>
           </div>
           <div class="bp-field-row">
             <div class="bp-field">
-              <label>Dirección *</label>
+              <label>Dirección</label>
               <input type="text" name="patient_address" id="bp-paddress" placeholder="Calle, número, depto.">
             </div>
             <div class="bp-field">
-              <label>Comuna *</label>
+              <label>Comuna</label>
               <input type="text" name="patient_comuna" id="bp-pcomuna" data-comuna>
             </div>
           </div>
@@ -1634,6 +1633,7 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
           <span>Solicitar reseña de Google al terminar</span>
           <input type="checkbox" id="sp-rem-review" data-field="review_email_enabled">
         </label>
+        <p id="sp-rem-sin-correo" style="display:none;font-size:0.8rem;color:var(--stone);">No usa correo. El día anterior te aparece en el Inicio el mensaje listo para mandárselo por WhatsApp; también puedes usar «Recordar sesión» de arriba.</p>
         <p id="sp-rem-msg" style="display:none;font-size:0.72rem;color:var(--stone);margin-top:0.3rem;"></p>
       </div>
 
@@ -1655,11 +1655,16 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
               Descargar PDF
             </button>
+            <button type="button" class="sp-action-row" id="sp-btn-boleta-wa" style="padding:0.3rem 0;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 0 1-12.6 7.3L3 21l2.2-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg>
+              Enviar por WhatsApp
+            </button>
             <button type="button" class="sp-action-row" id="sp-btn-email" style="padding:0.3rem 0;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg>
               Enviar por email al paciente
             </button>
           </div>
+          <a id="sp-boleta-wa-abrir" class="sp-btn-confirm" target="_blank" rel="noopener" style="display:none;margin-top:0.5rem;text-align:center;text-decoration:none;">Abrir WhatsApp con su boleta</a>
           <div id="sp-anular-boleta-box" style="display:none;margin-top:0.6rem;">
             <div class="bp-field" style="margin-bottom:0.4rem;">
               <label style="font-size:0.68rem;">Motivo de anulación (según SII)</label>
@@ -2608,9 +2613,8 @@ document.getElementById('open-new-btn')?.addEventListener('click', () => {
 // ── Booking panel: patient selector ──────────────────────────────────────────
 const bpPatientSel = document.getElementById('bp-patient-sel');
 const bpNewPatient = document.getElementById('bp-new-patient');
-// Paciente nueva: datos mínimos obligatorios (Valentina, 4 oct 2026). Se
-// revisan al enviar (no con "required" del navegador: esos campos quedan
-// ocultos al elegir una paciente existente y bloquearían el formulario).
+// Paciente nueva (28 dic 2026): basta nombre y teléfono o correo. Se revisa al enviar (no con "required"
+// del navegador: esos campos quedan ocultos al elegir una paciente existente y bloquearían el formulario).
 function actualizarSinRutNuevo() {
   const sinRut = document.getElementById('bp-sin-rut')?.checked;
   const rut = document.getElementById('bp-prut');
@@ -2622,35 +2626,26 @@ document.getElementById('bp-sin-rut')?.addEventListener('change', actualizarSinR
 document.getElementById('bp-form')?.addEventListener('submit', (e) => {
   if (bpPatientSel?.value !== '_new') return;
   const val = (id) => (document.getElementById(id)?.value ?? '').trim();
-  // Link a esta hora (22 nov 2026): solo nombre y teléfono o correo.
-  if (modoHora()) {
-    const faltanH = [];
-    if (!val('bp-pname')) faltanH.push('el nombre');
-    if (!val('bp-pphone') && !val('bp-pemail')) faltanH.push('el teléfono o el correo');
-    else if (val('bp-pemail') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('bp-pemail'))) faltanH.push('un correo válido');
-    if (faltanH.length) { e.preventDefault(); e.stopImmediatePropagation(); alert('Para el link a esta hora falta ' + faltanH.join(' y ') + '.'); }
-    return;
-  }
-  const sinRut = document.getElementById('bp-sin-rut')?.checked;
   const faltan = [];
-  if (!val('bp-pname')) faltan.push('nombre');
-  if (!val('bp-pphone')) faltan.push('teléfono');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('bp-pemail'))) faltan.push('correo');
-  if (sinRut ? (!val('bp-doc-numero') || !val('bp-doc-pais')) : !val('bp-prut')) faltan.push(sinRut ? 'documento y país' : 'RUT');
-  if (!val('bp-paddress')) faltan.push('dirección');
-  if (!val('bp-pcomuna')) faltan.push('comuna');
-  if (faltan.length) { e.preventDefault(); e.stopImmediatePropagation(); alert('Para crear la paciente falta: ' + faltan.join(', ') + '.'); }
+  if (!val('bp-pname')) faltan.push('el nombre');
+  if (!val('bp-pphone') && !val('bp-pemail')) faltan.push('el teléfono o el correo');
+  else if (val('bp-pemail') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('bp-pemail'))) faltan.push('un correo válido');
+  // RUT escrito con un número mal: se avisa aquí, para no perder lo que ya llenó (el servidor también lo revisa).
+  const rutEscrito = val('bp-prut').replace(/[^0-9kK]/g, '').toUpperCase();
+  if (rutEscrito) {
+    let suma = 0, factor = 2;
+    for (const d of rutEscrito.slice(0, -1).split('').reverse()) { suma += Number(d) * factor; factor = factor === 7 ? 2 : factor + 1; }
+    const dv = 11 - (suma % 11);
+    if (rutEscrito.length < 7 || rutEscrito.slice(-1) !== (dv === 11 ? '0' : dv === 10 ? 'K' : String(dv))) {
+      e.preventDefault(); e.stopImmediatePropagation(); alert('Revisa el RUT: el dígito verificador no calza. Si no lo tienes a mano, déjalo vacío.'); return;
+    }
+  }
+  if (faltan.length) { e.preventDefault(); e.stopImmediatePropagation(); alert('Para agendar falta ' + faltan.join(' y ') + '.'); }
 }, true);
-// Link a esta hora (22 nov 2026): con esa opción la paciente nueva necesita solo nombre y un contacto,
-// y es una sola sesión (el link es para esa hora).
+// Link a esta hora (22 nov 2026): es una sola sesión (el link es para esa hora).
 function modoHora() { return !!document.querySelector('input[name="payment_mode"][value="hora"]')?.checked; }
 function actualizarModoHora() {
   const hora = modoHora();
-  const extra = document.getElementById('bp-ficha-extra');
-  if (extra) extra.style.display = hora ? 'none' : '';
-  const nota = document.getElementById('bp-hora-nota');
-  if (nota) nota.style.display = hora ? '' : 'none';
-  document.querySelectorAll('#bp-new-patient .bp-req').forEach((el) => { el.style.display = hora ? 'none' : ''; });
   const ses = document.getElementById('bp-sessions');
   if (ses) { if (hora) ses.value = '1'; ses.disabled = hora; }
 }
@@ -3390,7 +3385,7 @@ function openSessionDetail(b) {
 
   // Ver ficha link
   const fichaBtn = document.getElementById('sp-btn-ficha');
-  const fichaFallback = b.patient_email
+  const fichaFallback = b.patient_id ? `/admin/pacientes/${b.patient_id}` : b.patient_email
     ? `/admin/pacientes?q=${encodeURIComponent(b.patient_email)}`
     : `/admin/pacientes?q=${encodeURIComponent(b.patient_name)}`;
   fichaBtn.href = fichaFallback;
@@ -3520,8 +3515,8 @@ function openSessionDetail(b) {
     }
   }
   // "Cambiar a link de pago": solo en una hora "Paga en consulta" vigente y sin pagar (pago_en_consulta ya lo exige).
-  // Sin correo no hay link /pagar que mandar (consultaALink.ts lo rechaza): no se ofrece.
-  document.getElementById('sp-a-link-box').style.display = (b.pago_en_consulta && !isPaid && !isVoided && b.patient_email) ? 'block' : 'none';
+  // Sin correo ni teléfono no hay a quién mandarle el link /pagar: no se ofrece.
+  document.getElementById('sp-a-link-box').style.display = (b.pago_en_consulta && !isPaid && !isVoided && (b.patient_email || b.patient_phone)) ? 'block' : 'none';
   document.getElementById('sp-a-link-id').value = b.id;
 
   // Recordatorio automático (interruptor por reserva)
@@ -3650,6 +3645,14 @@ function openSessionDetail(b) {
   const boletaActions = document.getElementById('sp-boleta-actions');
   if (boletaResult) { boletaResult.textContent = ''; boletaResult.style.color = ''; }
   if (boletaActions) boletaActions.style.display = 'none';
+  document.querySelector('.sp-steps-send[data-via="email"]').style.display = b.patient_email ? 'block' : 'none';
+  // Boleta: por correo solo si lo tiene; por WhatsApp si tiene teléfono.
+  document.getElementById('sp-btn-email').style.display = b.patient_email ? '' : 'none';
+  document.getElementById('sp-btn-boleta-wa').style.display = b.patient_phone ? '' : 'none';
+  document.getElementById('sp-boleta-wa-abrir').style.display = 'none';
+  document.getElementById('sp-rem-email').closest('label').style.display = b.patient_email ? '' : 'none';
+  document.getElementById('sp-rem-review').closest('label').style.display = b.patient_email ? '' : 'none';
+  document.getElementById('sp-rem-sin-correo').style.display = b.patient_email ? 'none' : '';
   const anularBoletaBox = document.getElementById('sp-anular-boleta-box');
   if (anularBoletaBox) anularBoletaBox.style.display = 'none';
   // Si ya se emitió (queda registrado en notes), avisar y mostrar acciones.
@@ -4134,6 +4137,9 @@ document.getElementById('sp-btn-emitir')?.addEventListener('click', async () => 
       const folio = data.folio ? ` · Folio ${data.folio}` : '';
       if (data.enviada) {
         result.textContent = `✓ Boleta emitida${folio} y enviada a ${data.enviadaA}`; result.style.color = '#15803d';
+      } else if (data.porWhatsapp) {
+        result.textContent = `✓ Boleta emitida${folio}. Ahora mándasela por WhatsApp.`; result.style.color = '#15803d';
+        if (currentBookingId === idSesion) await prepararBoletaWa(idSesion);
       } else {
         result.textContent = `⚠ Boleta emitida${folio}, pero el correo no salió (${data.errorEnvio ?? 'error desconocido'}). Se reintentará solo; también puedes usar "Enviar por email".`; result.style.color = '#b45309';
       }
@@ -4175,6 +4181,47 @@ document.getElementById('sp-btn-pdf')?.addEventListener('click', async () => {
   } catch {
     result.textContent = '✕ Error al descargar'; result.style.color = '#dc2626';
   }
+});
+
+// Sin correo: al abrir el recordatorio por WhatsApp se va el aviso del Inicio.
+document.getElementById('sp-btn-remind-wa')?.addEventListener('click', () => {
+  const b = window.__currentSessionBooking;
+  if (!b || b.patient_email || b.session_date === '2099-12-31') return;
+  fetch('/api/admin/hora-link', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: b.id, accion: 'recordatorio_hecho', dato: b.session_date, redirect: '/admin' }) }).catch(() => {});
+});
+
+// ── Boleta por WhatsApp (28 dic 2026) ─────────────────────────────────────────
+// El navegador del celular bloquea abrir WhatsApp solo después de una consulta: por eso se muestra un botón
+// aparte con el mensaje listo, que es un enlace normal.
+async function prepararBoletaWa(id) {
+  const result = document.getElementById('sp-boleta-result');
+  const abrir = document.getElementById('sp-boleta-wa-abrir');
+  try {
+    const data = await fetch('/api/admin/apigateway', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'whatsapp', booking_id: id }),
+    }).then((r) => r.json());
+    if (currentBookingId !== id) return;
+    if (!data.ok) { result.textContent = '✕ ' + (data.error ?? 'No se pudo preparar el mensaje'); result.style.color = '#dc2626'; return; }
+    abrir.href = data.waUrl;
+    abrir.dataset.folio = data.folio; abrir.dataset.bid = id;
+    abrir.style.display = 'block';
+  } catch { result.textContent = '✕ Error de conexión'; result.style.color = '#dc2626'; }
+}
+document.getElementById('sp-btn-boleta-wa')?.addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  if (!currentBookingId || btn.disabled) return;
+  const result = document.getElementById('sp-boleta-result');
+  btn.disabled = true;
+  result.textContent = 'Preparando el mensaje…'; result.style.color = '#6b7280';
+  await prepararBoletaWa(currentBookingId);
+  if (result.textContent === 'Preparando el mensaje…') { result.textContent = '✓ Mensaje listo. Toca el botón de abajo para abrir WhatsApp.'; result.style.color = '#15803d'; }
+  btn.disabled = false;
+});
+// Al abrir WhatsApp queda anotado como enviada y el aviso del Inicio se va.
+document.getElementById('sp-boleta-wa-abrir')?.addEventListener('click', (e) => {
+  const a = e.currentTarget;
+  fetch('/api/admin/hora-link', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: a.dataset.bid, accion: 'boleta_hecha', dato: a.dataset.folio, redirect: '/admin' }) }).catch(() => {});
 });
 
 // ── Enviar boleta por email ─────────────────────────────────────────────────

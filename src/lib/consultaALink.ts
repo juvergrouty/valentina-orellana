@@ -3,6 +3,7 @@
 // pagoEnConsulta.ts): no se toca la fecha, la hora, el monto, el estado ni el evento de Google. Desde
 // ahí la sesión se ve "Por pagar" y "💳 Cobrar" ofrece el link combinado /pagar/<ficha> (Flow o
 // transferencia con comprobante), igual que cualquier hora por pagar. Queda registrado en /admin/logs.
+import { asegurarCorreoInterno } from './adoptarCorreo';
 import { supabase } from './supabase';
 import { cambiarNotas } from './apigateway';
 import { upsertPatientFromBooking } from './patients';
@@ -25,7 +26,11 @@ export async function cambiarConsultaALink(id: string): Promise<ResultadoALink> 
   if (!b) return { ok: false, error: 'no_encontrada' };
   // Solo una hora vigente, sin pagar ni anular y con la marca (si ya se cambió, no se repite).
   if (!esPagoEnConsulta(b)) return { ok: false, error: 'no_en_consulta' };
-  // Sin correo no hay ficha ni link /pagar que mandar: no se quita la marca (quedaría "Por pagar" sin Cobrar).
+  // Sin correo: recibe su correo interno y su ficha (sinCorreo.ts), y el link se manda por WhatsApp.
+  if (!String(b.patient_email ?? '').trim() && String(b.patient_phone ?? '').trim() && String(b.patient_name ?? '').trim()) {
+    b.patient_email = await asegurarCorreoInterno(b);
+  }
+  // Sin correo ni teléfono no hay ficha ni link /pagar que mandar: no se quita la marca (quedaría "Por pagar" sin Cobrar).
   if (!String(b.patient_email ?? '').trim() || !String(b.patient_name ?? '').trim()) return { ok: false, error: 'sin_correo' };
 
   const r = await cambiarNotas(id, (n) => {

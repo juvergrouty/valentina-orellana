@@ -1,3 +1,4 @@
+import { correoReal } from './sinCorreo';
 import { supabase } from './supabase';
 
 // Anular una hora desde el panel (botón "Anular reserva" del panel lateral de la agenda).
@@ -53,7 +54,7 @@ export async function anularReserva(id: string, opts: { avisar: boolean }, deps:
   if (!opts.avisar) return { ok: true, correo: 'no_pedido' };
   if (yaAnulada) return { ok: true, correo: 'ya_anulada' }; // ya se había anulado antes: no se repite el aviso
   if (!b.session_date || b.session_date === SIN_FECHA || !b.session_time) return { ok: true, correo: 'sin_fecha' };
-  const correo = String(b.patient_email ?? '').trim();
+  const correo = correoReal(b.patient_email);
   if (!correo) return { ok: true, correo: 'sin_correo' };
   try {
     const r = await deps.enviarCorreo({

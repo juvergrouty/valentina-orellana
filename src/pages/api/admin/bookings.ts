@@ -1,5 +1,7 @@
+import { correoReal, nuevoCorreoInterno } from '../../../lib/sinCorreo';
+import { fichaPorTelefono } from '../../../lib/adoptarCorreo';
 import type { APIRoute } from 'astro';
-import { crearHoraConLink, recalcularRetencionHora, FALTA_MIGRACION as FALTA_MIGRACION_HORA } from '../../../lib/horaLink';
+import { dejarPasosWhatsapp, crearHoraConLink, recalcularRetencionHora, FALTA_MIGRACION as FALTA_MIGRACION_HORA } from '../../../lib/horaLink';
 import { origenManual } from '../../../lib/origen';
 import { MARCA_SIN_BOLETA_A_PROPOSITO } from '../../../lib/rutFaltanteUtil';
 import { normalizarTelefono } from '../../../lib/contacto';
@@ -128,6 +130,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       // nueva reserva) — a diferencia de 'mark_paid' y 'create-admin', que sí
       // lo hacían. Se detectó en la auditoría de correos del 24-09-2026.
       if (booking.patient_email) {
+        await dejarPasosWhatsapp(id); // solo si no usa correo: el mensaje queda listo en el Inicio
         const { data: settingsRows } = await supabase.from('settings').select('key, value').in('key', ['notification_email']);
         const notifEmail = settingsRows?.find((r: { key: string }) => r.key === 'notification_email')?.value || ADMIN_EMAIL_FALLBACK;
         const emailData = {
@@ -211,7 +214,8 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     // reserva esperaba pago y tiene fecha. No para deudas de sesiones pasadas.
     const { data: pagada } = await supabase.from('bookings')
       .select('patient_name, patient_email, patient_phone, patient_rut, session_type, session_date, session_time, amount, payment_method, service_id').eq('id', id).maybeSingle();
-    if (esperabaPago && sesionFutura && pagada?.patient_email) {
+    if (esperabaPago && sesionFutura && pagada && !correoReal(pagada.patient_email)) await dejarPasosWhatsapp(id);
+    if (esperabaPago && sesionFutura && correoReal(pagada?.patient_email) && pagada) {
       let serviceName: string | undefined;
       if (pagada.service_id) {
         const { data: svc } = await supabase.from('services_catalog').select('name').eq('id', pagada.service_id).maybeSingle();
@@ -285,7 +289,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     if (!patientId) return redirect(sep('error=missing_fields'));
 
     const { data: patient } = await supabase.from('patients').select('id, name, email').eq('id', patientId).maybeSingle();
-    if (!patient?.email) return redirect(sep('error=patient_no_email'));
+    if (!patient || !correoReal(patient.email)) return redirect(sep('error=patient_no_email'));
 
     // Sus reservas web sin pagar quedan aseguradas: no se liberan mientras paga este link.
     try { await tomarCobrosWebPorEmail(patient.email); }
@@ -741,6 +745,13 @@ export const POST: APIRoute = async ({ request, redirect }) => {
         const { data: p } = await supabase.from('patients').select('name, email, phone').eq('id', patient_id).maybeSingle();
         if (p) { nombreH = p.name ?? nombreH; correoH = (p.email ?? correoH).toLowerCase(); telH = p.phone ?? telH; }
       }
+      // Datos opcionales de la paciente nueva (28 dic 2026): se guardan en su ficha; lo que falte queda en Pendientes.
+      const nuevaH = !patient_id || patient_id === '_new';
+      const gH = (k: string) => (nuevaH ? form.get(k)?.toString()?.trim() ?? '' : '');
+      const sinRutH = gH('sin_rut') === '1';
+      if (!sinRutH && gH('patient_rut') && !rutValido(gH('patient_rut'))) return redirect(conParam(dest) + 'error=rut_invalido');
+      const emergH = gH('emergency_phone') ? normalizarTelefono(gH('emergency_phone')) : '';
+      if (emergH === null) return redirect(conParam(dest) + 'error=telefono_invalido');
       const overrideH = parseInt(form.get('amount_override')?.toString() ?? '', 10);
       const reqUrlH = new URL(request.url);
       const r = await crearHoraConLink({
@@ -749,6 +760,11 @@ export const POST: APIRoute = async ({ request, redirect }) => {
         telefono: telH || null, correo: correoH || null, origen: 'panel',
         modalidad: modality_choice === 'online' ? 'online' : 'presencial',
         monto: Number.isFinite(overrideH) && overrideH > 0 ? overrideH : null,
+        ficha: nuevaH ? {
+          rut: sinRutH ? RUT_EXTRANJERO_SII : (gH('patient_rut') ? limpiarRut(gH('patient_rut')) : null), sin_rut: sinRutH,
+          address: gH('patient_address'), comuna: gH('patient_comuna'), emergency_name: gH('emergency_name'), emergency_phone: emergH,
+          ...(sinRutH ? { doc_tipo: gH('doc_tipo'), doc_numero: gH('doc_numero'), doc_pais: gH('doc_pais') } : {}),
+        } : undefined,
         permitirCruce: forzarCruce, siteUrl: `${reqUrlH.protocol}//${reqUrlH.host}`,
       });
       if (!r.ok) {
@@ -772,14 +788,27 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       const { data: p } = await supabase
         .from('patients').select('name, email, phone, rut').eq('id', patient_id).single();
       if (p) { finalName = p.name; finalEmail = p.email ?? finalEmail; finalPhone = p.phone ?? finalPhone; finalRut = p.rut ?? finalRut; }
+      // Ficha sin ningún correo: pasa a tener su correo interno (sinCorreo.ts), para que sus sesiones queden en ella.
+      if (p && !p.email && !finalEmail) {
+        const interno = nuevoCorreoInterno();
+        const { error: eInt } = await supabase.from('patients').update({ email: interno }).eq('id', patient_id).is('email', null);
+        if (!eInt) finalEmail = interno;
+      }
     }
 
     if (!finalName) return redirect(conParam(dest) + 'error=missing_fields');
 
-    // Paciente NUEVA creada desde aquí: datos mínimos de la ficha obligatorios
-    // (Valentina, 4 oct 2026). Sin RUT (extranjera/o): documento de su país, y
+    // Paciente NUEVA creada desde aquí: basta el nombre y el teléfono o el correo (Valentina, 28 dic 2026;
+    // antes todo era obligatorio). Lo que falte queda en los Pendientes de su ficha. Sin RUT (extranjera/o): documento de su país, y
     // la boleta sale con el RUT genérico del SII para extranjeros.
     const nuevaFicha = !patient_id || patient_id === '_new';
+    // Sin correo (28 dic 2026): todo se le manda por WhatsApp. Si ya tenía ficha (mismo teléfono y
+    // mismo nombre) se usa esa; si no, una nueva con su correo interno (sinCorreo.ts).
+    if (nuevaFicha && !finalEmail) {
+      const telSC = normalizarTelefono(finalPhone);
+      if (!telSC) return redirect(conParam(dest) + 'error=telefono_invalido');
+      finalEmail = (await fichaPorTelefono(telSC, finalName))?.email || nuevoCorreoInterno();
+    }
     const fv = (k: string) => form.get(k)?.toString()?.trim() ?? '';
     const sinRutNueva = nuevaFicha && form.get('sin_rut') === '1';
     const fichaExtra = {
@@ -790,16 +819,14 @@ export const POST: APIRoute = async ({ request, redirect }) => {
     };
     if (nuevaFicha) {
       if (sinRutNueva) finalRut = RUT_EXTRANJERO_SII;
-      const incompleto = !finalPhone || !finalEmail || !fichaExtra.address || !fichaExtra.comuna
-        || (sinRutNueva ? (!fichaExtra.doc_numero || !fichaExtra.doc_pais) : !finalRut);
-      if (incompleto) return redirect(conParam(dest) + 'error=missing_patient_data');
-      if (!sinRutNueva && !rutValido(finalRut)) return redirect(conParam(dest) + 'error=rut_invalido');
+      // El RUT se valida solo si viene escrito: hace falta recién para la boleta.
+      if (!sinRutNueva && finalRut && !rutValido(finalRut)) return redirect(conParam(dest) + 'error=rut_invalido');
       // Contacto de emergencia opcional (11 oct 2026): el teléfono se valida solo si viene.
-      const telOk = normalizarTelefono(finalPhone);
+      const telOk = finalPhone ? normalizarTelefono(finalPhone) : '';
       const emergOk = fichaExtra.emergency_phone ? normalizarTelefono(fichaExtra.emergency_phone) : '';
-      if (!telOk || emergOk === null) return redirect(conParam(dest) + 'error=telefono_invalido');
+      if (telOk === null || emergOk === null) return redirect(conParam(dest) + 'error=telefono_invalido');
       finalPhone = telOk; fichaExtra.emergency_phone = emergOk;
-      finalRut = sinRutNueva ? finalRut : limpiarRut(finalRut);
+      finalRut = sinRutNueva || !finalRut ? finalRut : limpiarRut(finalRut);
     }
 
     // Determine session_type from service modality
@@ -1125,7 +1152,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
 
         // Redirigir mostrando el link (el banner de "compartir por WhatsApp" solo
         // se muestra si el envío automático no se hizo, para no duplicar el mensaje)
-        return redirect(conParam(dest) + `payment_link=${encodeURIComponent(paymentUrl)}&pl_phone=${encodeURIComponent(finalPhone)}&pl_nombre=${encodeURIComponent(finalName.split(' ')[0] ?? '')}&pl_fecha=${encodeURIComponent(primeraFecha || session_date)}&pl_hora=${encodeURIComponent(session_time)}&pl_wa_sent=${waSent ? '1' : '0'}${avisoPack}`);
+        return redirect(conParam(dest) + `payment_link=${encodeURIComponent(paymentUrl)}&pl_phone=${encodeURIComponent(finalPhone)}&pl_nombre=${encodeURIComponent(finalName.split(' ')[0] ?? '')}&pl_fecha=${encodeURIComponent(primeraFecha || session_date)}&pl_hora=${encodeURIComponent(session_time)}&pl_wa_sent=${waSent ? '1' : '0'}${correoReal(finalEmail) ? '' : '&pl_sin_correo=1'}${avisoPack}`);
       } catch (e) {
         console.error('[create-admin] flow order:', e);
         const msg = e instanceof Error ? e.message : String(e);
@@ -1156,7 +1183,8 @@ export const POST: APIRoute = async ({ request, redirect }) => {
         service_name:   svc.name,
         sesion_id:      bookingIds[0], // la primera sesión (la de primeraFecha)
       };
-      try { await sendConfirmationToClient(emailData); } catch (e) { console.error('[create-admin] email:', e); }
+      if (correoReal(finalEmail)) { try { await sendConfirmationToClient(emailData); } catch (e) { console.error('[create-admin] email:', e); } }
+      else if (bookingIds[0]) await dejarPasosWhatsapp(bookingIds[0]);
       try { await sendNotificationToAdmin(emailData, notifEmail); } catch (e) { console.error('[create-admin] notif:', e); }
     }
 

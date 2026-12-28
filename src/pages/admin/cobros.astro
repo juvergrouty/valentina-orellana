@@ -1,5 +1,6 @@
 ---
 export const prerender = false;
+import { correoReal } from '../../lib/sinCorreo';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
 import { sumupConfigurado } from '../../lib/sumup';
@@ -53,7 +54,7 @@ const formatDate = (iso: string) => {
 };
 
 // Serializar datos para el script
-const patientsJson  = JSON.stringify(patients  ?? []);
+const patientsJson  = JSON.stringify((patients ?? []).map(p => ({ ...p, email: correoReal(p.email) || null })));
 const servicesJson  = JSON.stringify(services  ?? []);
 ---
 
@@ -109,7 +110,7 @@ const servicesJson  = JSON.stringify(services  ?? []);
               <input type="text" id="custom-name" placeholder="María González" />
             </div>
             <div style="grid-column:1/-1;min-width:0;">
-              <label class="label" style="display:block;margin-bottom:0.35rem;">Email *</label>
+              <label class="label" style="display:block;margin-bottom:0.35rem;">Correo (déjalo vacío si no usa)</label>
               <input type="email" id="custom-email" placeholder="correo@email.com" />
             </div>
             <div style="grid-column:1/-1;min-width:0;">
@@ -290,7 +291,7 @@ const servicesJson  = JSON.stringify(services  ?? []);
                     <tr>
                       <td>
                         <p style="font-weight:600;font-size:0.88rem;">{c.patient_name}</p>
-                        <p style="font-size:0.75rem;color:var(--stone);">{c.patient_email}</p>
+                        <p style="font-size:0.75rem;color:var(--stone);">{correoReal(c.patient_email) || 'No usa correo'}</p>
                         {c.patient_phone && (
                           <p style="font-size:0.75rem;color:var(--stone);">{c.patient_phone}</p>
                         )}
@@ -667,7 +668,7 @@ const servicesJson  = JSON.stringify(services  ?? []);
       nombre.textContent = p.name ?? '';
       const datos = document.createElement('span');
       datos.style.cssText = 'color:var(--stone);font-size:0.78rem;';
-      datos.textContent = `${p.email ?? '—'} · ${p.phone ?? '—'}`;
+      datos.textContent = `${p.email ?? 'No usa correo'} · ${p.phone ?? '—'}`;
       item.append(nombre, document.createElement('br'), datos);
       item.addEventListener('mouseenter', () => item.style.background = 'var(--warm)');
       item.addEventListener('mouseleave', () => item.style.background = '');
@@ -688,7 +689,7 @@ const servicesJson  = JSON.stringify(services  ?? []);
     patientSearch.value          = '';
     patientResults.style.display = 'none';
     selName.textContent          = p.name;
-    selEmail.textContent         = p.email  ?? '—';
+    selEmail.textContent         = p.email  ?? 'No usa correo';
     selPhone.textContent         = p.phone  ?? '—';
     patientSelected.style.display = '';
     patientSearch.style.display   = 'none';
@@ -824,7 +825,7 @@ const servicesJson  = JSON.stringify(services  ?? []);
 
     // Validación cliente
     if (!name) { showError('Selecciona un paciente o ingresa un nombre.'); return; }
-    if (!email) { showError('El email es requerido para generar el cobro en Flow.'); return; }
+    if (!email && !phone) { showError('Falta el correo o el teléfono. Si no usa correo, con el teléfono basta: el link se manda por WhatsApp.'); return; }
     if (mode !== 'registrado' && customPhone.value.trim() && !window.telefonoDe?.(customPhone)) {
       customPhone.dispatchEvent(new Event('blur'));
       showError('Revisa el teléfono: elige el país y escribe solo el número (en Chile son 9 dígitos).'); return;

@@ -1,3 +1,4 @@
+import { correoReal } from '../../../lib/sinCorreo';
 import type { APIRoute } from 'astro';
 import { supabase } from '../../../lib/supabase';
 import { logInfo } from '../../../lib/logger';
@@ -179,7 +180,7 @@ export const POST: APIRoute = async (ctx) => {
   }
 
   // email
-  if (!patient.email) return json({ ok: false, error: 'El paciente no tiene correo en su ficha.' }, 400);
+  if (!correoReal(patient.email)) return json({ ok: false, error: 'El paciente no tiene correo en su ficha.' }, 400);
   const res = await sendConsentLinkEmail({ patientName: patient.name, patientEmail: patient.email, url: link });
   if (!res.sent) return json({ ok: false, error: res.reason ?? 'No se pudo enviar.' }, 500);
   await supabase.from('consents').update({ sent_at: new Date().toISOString(), sent_via: 'email' }).eq('id', c.id);

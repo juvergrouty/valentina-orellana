@@ -10,6 +10,7 @@
  * Esta página consulta el estado real a la API de Flow y muestra el resultado.
  */
 export const prerender = false;
+import { correoReal } from '../lib/sinCorreo';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Icon from '../components/ui/Icon.astro';
 import { supabase } from '../lib/supabase';
@@ -83,7 +84,7 @@ if (!token) {
     // cubrir varias a la vez — todas comparten el mismo mp_preference_id.
     const { data: rows } = await supabase
       .from('bookings')
-      .select('id, service_id, mp_payment_id, session_type, session_date, session_time, patient_name, amount, status, created_by_admin')
+      .select('id, service_id, mp_payment_id, session_type, session_date, session_time, patient_name, patient_email, amount, status, created_by_admin')
       .eq('mp_preference_id', token);
 
     allBookings = rows ?? [];
@@ -169,6 +170,9 @@ if (pageState === 'paid' && allBookings.length === 1 && booking?.id) {
 }
 const horaLinkPagado = horaLinkUrl ? { metodo: 'flow', value: Number(booking?.amount) || 0, clave: createHash('sha256').update(String(token)).digest('hex').slice(0, 16) } : null;
 
+// No usa correo (sinCorreo.ts): la confirmación y la boleta van por WhatsApp.
+const sinCorreo = allBookings.length > 0 && !correoReal(String(allBookings[0].patient_email ?? ''));
+
 // Solo el primer nombre de la paciente (8 oct 2026): en esta página cargan
 // GTM / GA4 / Google Ads / Meta; no hace falta mostrar su nombre completo.
 const primerNombre = String(booking?.patient_name ?? '').trim().split(/\s+/)[0];
@@ -199,14 +203,14 @@ const titles: Record<PageState, string> = {
             </h1>
             <p class="font-body text-stone font-light text-base">
               {porRevisar
-                ? 'Estoy confirmando que tu hora siga disponible y te llegará un correo de confirmación. Si esa hora ya no estaba disponible, te escribo para reagendar o devolverte el dinero.'
+                ? `Estoy confirmando que tu hora siga disponible y ${sinCorreo ? 'te aviso por WhatsApp' : 'te llegará un correo de confirmación'}. Si esa hora ya no estaba disponible, te escribo para reagendar o devolverte el dinero.`
                 : esCobro
                 ? 'Gracias, tu pago quedó registrado.'
-                : 'Recibirás un recordatorio antes de tu sesión.'}
+                : sinCorreo ? 'Te escribo por WhatsApp con los detalles y te recuerdo tu sesión el día anterior.' : 'Recibirás un recordatorio antes de tu sesión.'}
             </p>
-            <p class="font-body text-stone font-light text-sm mt-3 max-w-sm mx-auto">
+            {!sinCorreo && <p class="font-body text-stone font-light text-sm mt-3 max-w-sm mx-auto">
               Si no ves mis correos en unos minutos, revisa la carpeta de spam o la pestaña Promociones; si están en spam, márcalos como «No es spam».
-            </p>
+            </p>}
           </div>
 
           {allBookings.length > 1 ? (

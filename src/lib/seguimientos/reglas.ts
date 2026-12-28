@@ -12,6 +12,7 @@
 // - Solo de lunes a sábado, de 10:00 a 20:00 (hora de Chile), y nunca en feriados.
 // - Máximo 2 mensajes automáticos por persona (ver TOPE_MENSAJES).
 
+import { correoReal } from '../sinCorreo';
 import { mismaPersona } from '../mismaPersona';
 
 export const DIA_MS = 24 * 60 * 60 * 1000;
@@ -267,7 +268,7 @@ export function elegirCanal(p: {
   email: string | null; telefono: string | null; whatsappConectado: boolean;
   ultimoEntrante: string | null; plantillaAprobada: boolean; ahora: number;
 }): { canal: Canal } | { canal: null; motivo: string } {
-  if (normalizarCorreo(p.email)) return { canal: 'correo' };
+  if (normalizarCorreo(correoReal(p.email))) return { canal: 'correo' };
   if (!normalizarTelefono(p.telefono)) return { canal: null, motivo: 'Sin correo ni teléfono' };
   if (!p.whatsappConectado) return { canal: null, motivo: 'WhatsApp no está conectado' };
   const e = ms(p.ultimoEntrante);

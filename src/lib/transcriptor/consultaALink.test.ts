@@ -118,10 +118,17 @@ test('cambiar a link: no toca horas pagadas, anuladas, canceladas, sin marca o i
   }
   assert.deepEqual(await cal.cambiarConsultaALink('no-existe'), { ok: false, error: 'no_encontrada' });
   // Sin correo no hay link /pagar: no se quita la marca (si no, quedaría "Por pagar" sin "Cobrar").
-  db.tabla('bookings').push(reserva({ id: 'sin-correo', patient_email: '' }));
+  db.tabla('bookings').push(reserva({ id: 'sin-correo', patient_email: '', patient_phone: '' }));
   assert.deepEqual(await cal.cambiarConsultaALink('sin-correo'), { ok: false, error: 'sin_correo' });
   assert.equal(db.tabla('bookings').find((b) => b.id === 'sin-correo')!.notes, 'Viene derivada\nPagoEnConsulta');
   assert.equal(db.tabla('admin_logs').filter((l) => l.context === 'agenda/consulta-a-link').length, 0);
+  // No usa correo pero tiene teléfono (28 dic 2026): recibe su ficha y el link se manda por WhatsApp.
+  db.tabla('bookings').push(reserva({ id: 'solo-tel', patient_name: 'Beto Prueba', patient_email: '', patient_phone: '+56987654321' }));
+  const soloTel = await cal.cambiarConsultaALink('solo-tel');
+  assert.ok(soloTel.ok && soloTel.patientId);
+  const correoInterno = db.tabla('bookings').find((x) => x.id === 'solo-tel')!.patient_email;
+  assert.match(correoInterno, /@sin-correo\.invalid$/);
+  assert.equal(db.tabla('patients').find((x) => x.id === (soloTel as { patientId: string }).patientId)!.email, correoInterno);
 });
 
 test('después del cambio, el aviso de cobro la trata como hora por pagar: WhatsApp con /pagar, plazo y Flow o transferencia', async () => {
@@ -171,7 +178,7 @@ test('panel: botón en la sesión y en la ficha, acción del servidor y vuelta c
   const a = leer('src/pages/admin/agenda.astro');
   assert.match(a, /id="sp-btn-a-link"[^>]*>💳 Cambiar a link de pago</);
   assert.match(a, /name="action" value="consulta_a_link"/);
-  assert.match(a, /getElementById\('sp-a-link-box'\)\.style\.display = \(b\.pago_en_consulta && !isPaid && !isVoided && b\.patient_email\)/);
+  assert.match(a, /getElementById\('sp-a-link-box'\)\.style\.display = \(b\.pago_en_consulta && !isPaid && !isVoided && \(b\.patient_email \|\| b\.patient_phone\)\)/);
   assert.match(a, /if \(confirm\('¿Cambiar esta sesión a link de pago\?/);
   // "Cobrar" sigue siendo el único envío y se ofrece en cuanto deja de ser "Paga en consulta".
   assert.match(a, /const canSendPaylink = !isPaid && !isVoided && !b\.pago_en_consulta/);
@@ -180,7 +187,7 @@ test('panel: botón en la sesión y en la ficha, acción del servidor y vuelta c
   assert.ok(a.includes("'\\nPuedes pagar con tarjeta por Flow o por transferencia subiendo el comprobante.'"), 'WhatsApp de Cobrar = FORMAS_DE_PAGO');
 
   const f = leer('src/pages/admin/pacientes/[id].astro');
-  assert.match(f, /\{enConsulta && b\.patient_email && \(\s*<form method="POST" action="\/api\/admin\/bookings"[\s\S]{0,700}value="consulta_a_link"[\s\S]{0,200}value=\{`\/admin\/agenda\?booking=\$\{b\.id\}`\}/);
+  assert.match(f, /\{enConsulta && \(b\.patient_email \|\| b\.patient_phone\) && \(\s*<form method="POST" action="\/api\/admin\/bookings"[\s\S]{0,700}value="consulta_a_link"[\s\S]{0,200}value=\{`\/admin\/agenda\?booking=\$\{b\.id\}`\}/);
   assert.match(f, /onsubmit="return confirm\('¿Cambiar esta sesión a link de pago\?/);
 });
 
