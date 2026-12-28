@@ -1,5 +1,6 @@
 ---
 export const prerender = false;
+import WhatsappSesion from '../../components/admin/WhatsappSesion.astro';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
 import { todayCL, nowCL, hoursUntilSessionCL } from '../../lib/dateUtils';
@@ -246,6 +247,7 @@ type Tarea = {
   detalle: string;
   href: string | null;
   externo?: boolean;
+  waSesion?: string;
   accion?: Accion;
 };
 const vuelta = (() => { const u = new URL(Astro.url); for (const k of ['error', 'detail', 'aviso', 'hecho', 'boleta', 'pagado']) u.searchParams.delete(k); return u.pathname + u.search; })();
@@ -431,6 +433,8 @@ for (const a of sinCorreo ?? []) {
     detalle: t.detalle,
     href: a.waUrl, externo: true,
     accion: { tipo: 'form', action: '/api/admin/hora-link', campos: { id: a.bookingId, accion: t.accion, dato: t.dato, redirect: vuelta }, texto: 'Ya se lo mandé' },
+    // La boleta va como PDF adjunto: se manda desde la ventana de WhatsApp (WhatsappSesion.astro).
+    ...(a.tipo === 'boleta' ? { href: `/admin/agenda?booking=${a.bookingId}&accion=whatsapp`, externo: false, waSesion: a.bookingId } : {}),
   });
 }
 if (sinCorreo === null) {
@@ -737,6 +741,7 @@ const PAGO_TXT: Record<Sesion['pago'], string> = { 'pagada': 'pagada', 'por-paga
                           : <span class="hoy-nota">Sin teléfono válido para WhatsApp.</span>)}
                         {t.accion?.tipo === 'wa' && t.accion.url && <span data-cobro-enviado={t.accion.id} hidden class="hoy-enviado">✓ WhatsApp abierto con el link de pago</span>}
                         {t.accion?.tipo === 'form' && t.chip === 'mandar por WhatsApp' && t.externo && t.href && <a href={t.href} target="_blank" rel="noopener" class="hb hb-wa hb-ancho">Abrir WhatsApp con el mensaje</a>}
+                        {t.waSesion && <button type="button" data-wa-sesion={t.waSesion} data-wa-marcar="boleta" class="hb hb-wa hb-ancho">Mandar la boleta en PDF</button>}
                         {t.accion?.tipo === 'link' && <a href={t.accion.url} target="_blank" rel="noopener" class="hb hb-borde hb-ancho">{t.accion.texto}</a>}
                         {/* Aviso obligatorio de RUT (23 nov 2026): se escribe aquí mismo y la boleta sale sola; sin «Recordar mañana». */}
                         {t.accion?.tipo === 'rut' && (
@@ -860,6 +865,7 @@ const PAGO_TXT: Record<Sesion['pago'], string> = { 'pagada': 'pagada', 'por-paga
       </section>
     </div>
   </div>
+  <WhatsappSesion />
 </AdminLayout>
 
 <script>

@@ -3,6 +3,7 @@ export const prerender = false;
 import { correoReal } from '../../lib/sinCorreo';
 import { conEstacionamiento } from '../../data/consulta';
 import { leerHorasExtra } from '../../lib/horasExtra';
+import WhatsappSesion from '../../components/admin/WhatsappSesion.astro';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
 import { pricingPlans } from '../../data/services';
@@ -1440,6 +1441,8 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
 
       <!-- Acciones -->
       <div class="sp-section">
+        <!-- Un solo botón para mandar lo que se marque (28 dic 2026, WhatsappSesion.astro). -->
+        <button type="button" id="sp-btn-wa" data-wa-sesion="" style="display:block;width:100%;margin:0 0 0.6rem;padding:0.75rem 1rem;border:0;border-radius:0.6rem;background:#15803d;color:#fff;font:inherit;font-size:0.95rem;font-weight:600;cursor:pointer;">Mandar por WhatsApp</button>
         <!-- Transcriptor (P7): solo en sesiones presenciales de hoy; lo muestra openSessionDetail. -->
         <a href="/admin/grabar" id="sp-btn-grabar" class="sp-action-row" style="display:none;font-weight:600;color:#576352;">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0014 0v-1M12 18v4M8 22h8"/></svg>
@@ -1473,17 +1476,13 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
           Escribir evolución
         </a>
-        <a href="#" id="sp-btn-remind-wa" target="_blank" rel="noopener" class="sp-action-row">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>
-          Recordar sesión por WhatsApp
-        </a>
         <div id="sp-steps-box" style="position:relative;">
           <button type="button" id="sp-steps-toggle" class="sp-action-row" style="width:100%;text-align:left;">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
             Pasos a seguir ▾
           </button>
           <div id="sp-steps-menu" style="display:none;position:absolute;top:100%;left:0;z-index:20;background:white;border:1px solid var(--dust);border-radius:var(--radius);box-shadow:0 4px 14px rgba(0,0,0,0.12);min-width:190px;overflow:hidden;">
-            <button type="button" class="sp-steps-send" data-via="whatsapp" style="display:block;width:100%;text-align:left;padding:0.6rem 0.9rem;font-size:0.82rem;background:none;border:none;cursor:pointer;color:var(--ink);">Enviar por WhatsApp</button>
+            <button type="button" id="sp-btn-wa-pasos" data-wa-sesion="" data-wa-marcar="pasos" style="display:block;width:100%;text-align:left;padding:0.6rem 0.9rem;font-size:0.82rem;background:none;border:none;cursor:pointer;color:var(--ink);">Enviar por WhatsApp</button>
             <button type="button" class="sp-steps-send" data-via="email" style="display:block;width:100%;text-align:left;padding:0.6rem 0.9rem;font-size:0.82rem;background:none;border:none;cursor:pointer;color:var(--ink);">Enviar por correo</button>
           </div>
           <p id="sp-steps-msg" style="display:none;font-size:0.72rem;margin:0.2rem 0 0.4rem;"></p>
@@ -1633,7 +1632,7 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
           <span>Solicitar reseña de Google al terminar</span>
           <input type="checkbox" id="sp-rem-review" data-field="review_email_enabled">
         </label>
-        <p id="sp-rem-sin-correo" style="display:none;font-size:0.8rem;color:var(--stone);">No usa correo. El día anterior te aparece en el Inicio el mensaje listo para mandárselo por WhatsApp; también puedes usar «Recordar sesión» de arriba.</p>
+        <p id="sp-rem-sin-correo" style="display:none;font-size:0.8rem;color:var(--stone);">No usa correo. El día anterior te aparece en el Inicio el mensaje listo para mandárselo por WhatsApp; también puedes usar «Mandar por WhatsApp» de arriba.</p>
         <p id="sp-rem-msg" style="display:none;font-size:0.72rem;color:var(--stone);margin-top:0.3rem;"></p>
       </div>
 
@@ -1655,7 +1654,7 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
               Descargar PDF
             </button>
-            <button type="button" class="sp-action-row" id="sp-btn-boleta-wa" style="padding:0.3rem 0;">
+            <button type="button" class="sp-action-row" data-wa-sesion="" data-wa-marcar="boleta" id="sp-btn-boleta-wa" style="padding:0.3rem 0;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 0 1-12.6 7.3L3 21l2.2-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg>
               Enviar por WhatsApp
             </button>
@@ -1664,7 +1663,6 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
               Enviar por email al paciente
             </button>
           </div>
-          <a id="sp-boleta-wa-abrir" class="sp-btn-confirm" target="_blank" rel="noopener" style="display:none;margin-top:0.5rem;text-align:center;text-decoration:none;">Abrir WhatsApp con su boleta</a>
           <div id="sp-anular-boleta-box" style="display:none;margin-top:0.6rem;">
             <div class="bp-field" style="margin-bottom:0.4rem;">
               <label style="font-size:0.68rem;">Motivo de anulación (según SII)</label>
@@ -1789,6 +1787,7 @@ const sumupAfiliado = /^[\w-]{8,80}$/.test(cfg['sumup_afiliado'] ?? '') ? cfg['s
     </div>
   </div>
 
+  <WhatsappSesion />
 </AdminLayout>
 
 <style>
@@ -3060,6 +3059,8 @@ document.getElementById('session-panel')?.addEventListener('submit', (e) => {
         menu.style.display = 'block';
         setTimeout(() => toggle.scrollIntoView({ block: 'center' }), 250);
       }
+    } else if (accion === 'whatsapp') {
+      setTimeout(() => document.getElementById('sp-btn-wa')?.click(), 300);
     } else if (accion === 'meet') {
       const meet = document.getElementById('sp-meet-link');
       if (meet && meet.style.display !== 'none') {
@@ -3401,22 +3402,9 @@ function openSessionDetail(b) {
   prepBtn.href = b.patient_id ? `/admin/pacientes/${b.patient_id}?tab=notas#para-revisar` : '#';
   prepBtn.style.display = b.patient_id ? '' : 'none';
 
-  // Recordar sesión por WhatsApp (manual — abre WhatsApp con el mensaje ya armado)
-  const remWaBtn = document.getElementById('sp-btn-remind-wa');
+  for (const x of ['sp-btn-wa', 'sp-btn-wa-pasos', 'sp-btn-boleta-wa']) document.getElementById(x).dataset.waSesion = b.id;
   const waDigits = (b.patient_phone || '').replace(/\D/g, '');
   const waPhone  = waDigits.length === 9 ? '56' + waDigits : waDigits;
-  const remTime  = b.session_time.slice(0, 5);
-  if (waPhone.length >= 10) {
-    const isOnlineRem = b.session_type?.includes('online');
-    const whereLine = isOnlineRem
-      ? 'Es una sesión online — te paso el link de la videollamada apenas se acerque la hora.'
-      : (direccionLlegar ? `Te espero en: ${direccionLlegar}` : 'Es una sesión presencial en mi consulta.');
-    const msg = `Hola ${b.patient_name.split(' ')[0]} 👋 Te recuerdo tu sesión del ${isoToLabel(b.session_date)} a las ${remTime}. ${whereLine}`;
-    remWaBtn.href = `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
-    remWaBtn.style.display = '';
-  } else {
-    remWaBtn.style.display = 'none';
-  }
 
   // Pedir reseña en Google (manual — abre WhatsApp con el link de reseña YA armado
   // para el PACIENTE, no para la psicóloga. Antes este botón abría reviewUrl en el
@@ -3649,7 +3637,6 @@ function openSessionDetail(b) {
   // Boleta: por correo solo si lo tiene; por WhatsApp si tiene teléfono.
   document.getElementById('sp-btn-email').style.display = b.patient_email ? '' : 'none';
   document.getElementById('sp-btn-boleta-wa').style.display = b.patient_phone ? '' : 'none';
-  document.getElementById('sp-boleta-wa-abrir').style.display = 'none';
   document.getElementById('sp-rem-email').closest('label').style.display = b.patient_email ? '' : 'none';
   document.getElementById('sp-rem-review').closest('label').style.display = b.patient_email ? '' : 'none';
   document.getElementById('sp-rem-sin-correo').style.display = b.patient_email ? 'none' : '';
@@ -3755,30 +3742,21 @@ document.addEventListener('click', (e) => {
   if (menu && menu.style.display !== 'none' && !e.target.closest('#sp-steps-box')) menu.style.display = 'none';
 });
 document.querySelectorAll('.sp-steps-send').forEach(btn => btn.addEventListener('click', async () => {
-  const via = btn.dataset.via;
   const msg = document.getElementById('sp-steps-msg');
   const show = (t, c) => { msg.textContent = t; msg.style.color = c; msg.style.display = 'block'; };
   document.getElementById('sp-steps-menu').style.display = 'none';
   if (!currentBookingId) return;
-  if (via === 'email' && !confirm('¿Enviar "Pasos a seguir" por correo al paciente?')) return;
-  // La ventana de WhatsApp se abre antes del fetch para que el navegador no la bloquee.
-  const waWin = via === 'whatsapp' ? window.open('about:blank', '_blank') : null;
+  if (!confirm('¿Enviar "Pasos a seguir" por correo al paciente?')) return;
   show('Enviando…', '#6b7280');
   try {
     const res = await fetch('/api/admin/send-email', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: via === 'whatsapp' ? 'steps_whatsapp' : 'steps', booking_id: currentBookingId }),
+      body: JSON.stringify({ action: 'steps', booking_id: currentBookingId }),
     });
     const d = await res.json();
     if (!d.ok) throw new Error(d.error || 'No se pudo enviar.');
-    if (via === 'whatsapp') {
-      if (waWin) waWin.location.href = d.waUrl; else window.open(d.waUrl, '_blank');
-      show('✓ WhatsApp abierto con el mensaje listo — solo apreta enviar.', '#15803d');
-    } else {
-      show('✓ Correo enviado.', '#15803d');
-    }
+    show('✓ Correo enviado.', '#15803d');
   } catch (err) {
-    if (waWin) waWin.close();
     show('✕ ' + (err instanceof Error ? err.message : 'Error de conexión'), '#dc2626');
   }
 }));
@@ -4138,8 +4116,7 @@ document.getElementById('sp-btn-emitir')?.addEventListener('click', async () => 
       if (data.enviada) {
         result.textContent = `✓ Boleta emitida${folio} y enviada a ${data.enviadaA}`; result.style.color = '#15803d';
       } else if (data.porWhatsapp) {
-        result.textContent = `✓ Boleta emitida${folio}. Ahora mándasela por WhatsApp.`; result.style.color = '#15803d';
-        if (currentBookingId === idSesion) await prepararBoletaWa(idSesion);
+        result.textContent = `✓ Boleta emitida${folio}. Ahora mándasela con «Mandar por WhatsApp».`; result.style.color = '#15803d';
       } else {
         result.textContent = `⚠ Boleta emitida${folio}, pero el correo no salió (${data.errorEnvio ?? 'error desconocido'}). Se reintentará solo; también puedes usar "Enviar por email".`; result.style.color = '#b45309';
       }
@@ -4181,47 +4158,6 @@ document.getElementById('sp-btn-pdf')?.addEventListener('click', async () => {
   } catch {
     result.textContent = '✕ Error al descargar'; result.style.color = '#dc2626';
   }
-});
-
-// Sin correo: al abrir el recordatorio por WhatsApp se va el aviso del Inicio.
-document.getElementById('sp-btn-remind-wa')?.addEventListener('click', () => {
-  const b = window.__currentSessionBooking;
-  if (!b || b.patient_email || b.session_date === '2099-12-31') return;
-  fetch('/api/admin/hora-link', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: b.id, accion: 'recordatorio_hecho', dato: b.session_date, redirect: '/admin' }) }).catch(() => {});
-});
-
-// ── Boleta por WhatsApp (28 dic 2026) ─────────────────────────────────────────
-// El navegador del celular bloquea abrir WhatsApp solo después de una consulta: por eso se muestra un botón
-// aparte con el mensaje listo, que es un enlace normal.
-async function prepararBoletaWa(id) {
-  const result = document.getElementById('sp-boleta-result');
-  const abrir = document.getElementById('sp-boleta-wa-abrir');
-  try {
-    const data = await fetch('/api/admin/apigateway', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'whatsapp', booking_id: id }),
-    }).then((r) => r.json());
-    if (currentBookingId !== id) return;
-    if (!data.ok) { result.textContent = '✕ ' + (data.error ?? 'No se pudo preparar el mensaje'); result.style.color = '#dc2626'; return; }
-    abrir.href = data.waUrl;
-    abrir.dataset.folio = data.folio; abrir.dataset.bid = id;
-    abrir.style.display = 'block';
-  } catch { result.textContent = '✕ Error de conexión'; result.style.color = '#dc2626'; }
-}
-document.getElementById('sp-btn-boleta-wa')?.addEventListener('click', async (e) => {
-  const btn = e.currentTarget;
-  if (!currentBookingId || btn.disabled) return;
-  const result = document.getElementById('sp-boleta-result');
-  btn.disabled = true;
-  result.textContent = 'Preparando el mensaje…'; result.style.color = '#6b7280';
-  await prepararBoletaWa(currentBookingId);
-  if (result.textContent === 'Preparando el mensaje…') { result.textContent = '✓ Mensaje listo. Toca el botón de abajo para abrir WhatsApp.'; result.style.color = '#15803d'; }
-  btn.disabled = false;
-});
-// Al abrir WhatsApp queda anotado como enviada y el aviso del Inicio se va.
-document.getElementById('sp-boleta-wa-abrir')?.addEventListener('click', (e) => {
-  const a = e.currentTarget;
-  fetch('/api/admin/hora-link', { method: 'POST', keepalive: true, body: new URLSearchParams({ id: a.dataset.bid, accion: 'boleta_hecha', dato: a.dataset.folio, redirect: '/admin' }) }).catch(() => {});
 });
 
 // ── Enviar boleta por email ─────────────────────────────────────────────────

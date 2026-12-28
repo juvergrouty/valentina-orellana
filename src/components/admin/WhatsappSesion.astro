@@ -1,0 +1,146 @@
+---
+// «WhatsApp» de una sesión (28 dic 2026, pedido de Vale): se marca qué mandar y sale en un solo mensaje.
+// Se abre desde cualquier botón con data-wa-sesion="<id de la sesión>" (y data-wa-marcar="boleta" para dejarlo marcado).
+// La boleta va como PDF adjunto: un link de WhatsApp no puede llevar archivos, así que en el celular se comparte
+// el PDF con el menú del teléfono y en el computador se descarga para arrastrarlo al chat.
+---
+<dialog id="wa-ses" class="wa-ses" aria-labelledby="wa-ses-t">
+  <div class="wa-cab">
+    <h2 id="wa-ses-t">Mandar por WhatsApp</h2>
+    <button type="button" id="wa-cerrar" aria-label="Cerrar">✕</button>
+  </div>
+  <p id="wa-para" class="wa-para"></p>
+  <div id="wa-opciones" class="wa-opciones"></div>
+  <div id="wa-listo" hidden>
+    <label for="wa-texto" class="wa-rot">Tu mensaje (puedes editarlo)</label>
+    <textarea id="wa-texto" rows="9"></textarea>
+    <a id="wa-abrir" class="wa-boton" target="_blank" rel="noopener">Abrir WhatsApp</a>
+    <button type="button" id="wa-pdf" class="wa-boton" hidden>Mandar la boleta en PDF</button>
+    <p id="wa-nota" class="wa-nota" aria-live="polite"></p>
+  </div>
+</dialog>
+
+<script>
+  import { unirMensaje, type ClaveWa, type OpcionWa } from '../../lib/whatsappMensaje';
+  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+  const dlg = $<HTMLDialogElement>('wa-ses');
+  const texto = $<HTMLTextAreaElement>('wa-texto'), abrir = $<HTMLAnchorElement>('wa-abrir'), btnPdf = $<HTMLButtonElement>('wa-pdf');
+  type Datos = { nombre: string; paciente: string; waBase: string | null; opciones: OpcionWa[] };
+  let sesion = '', datos: Datos | null = null, pdf: File | null = null, pdfFallo = false, pidiendoPdf = false, turno = 0, cambio = false;
+  const celular = matchMedia('(pointer: coarse)').matches;
+  const post = (url: string, d: unknown, keepalive = false) => fetch(url, { method: 'POST', credentials: 'same-origin', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).then((r) => r.json());
+  const marcadas = () => [...dlg.querySelectorAll<HTMLInputElement>('#wa-opciones input:checked')].map((i) => i.value as ClaveWa);
+  const nota = (t: string) => { $('wa-nota').textContent = t; };
+  const anotar = (claves: ClaveWa[]) => { cambio = true; post('/api/admin/whatsapp-sesion', { accion: 'enviado', id: sesion, claves }, true).catch(() => {}); };
+  const enlazar = () => { abrir.href = `${datos?.waBase ?? 'https://wa.me/'}?text=${encodeURIComponent(texto.value)}`; };
+
+  async function traerPdf() {
+    if (pdf || pdfFallo || pidiendoPdf) return;
+    const t = turno; pidiendoPdf = true;
+    try {
+      const d = await post('/api/admin/apigateway', { action: 'pdf', booking_id: sesion });
+      if (t !== turno) return;
+      if (!d.ok || !d.pdf) throw new Error();
+      pdf = new File([Uint8Array.from(atob(d.pdf), (c) => c.charCodeAt(0))], `Boleta ${d.folio}.pdf`, { type: 'application/pdf' });
+    } catch { if (t === turno) pdfFallo = true; }
+    if (t === turno) { pidiendoPdf = false; pintar(!pdfFallo); }
+  }
+
+  function pintar(conservarTexto = false) {
+    if (!datos) return;
+    const m = marcadas(), conBoleta = m.includes('boleta'), solo = conBoleta && m.length === 1;
+    $('wa-listo').hidden = !m.length;
+    if (!conservarTexto) texto.value = unirMensaje(datos.nombre, datos.opciones, m, { boletaConLink: pdfFallo });
+    enlazar();
+    const adjunta = conBoleta && !pdfFallo;
+    btnPdf.hidden = !adjunta;
+    btnPdf.disabled = !pdf;
+    btnPdf.textContent = !pdf ? 'Preparando el PDF…' : `${solo ? '' : '2. '}${celular ? 'Mandar la boleta en PDF' : 'Descargar la boleta en PDF'}`;
+    abrir.textContent = `${adjunta && !solo ? '1. ' : ''}${solo && adjunta ? 'Abrir WhatsApp con el saludo' : 'Abrir WhatsApp con el mensaje'}`;
+    abrir.classList.toggle('wa-segundo', solo && adjunta);
+    btnPdf.style.order = solo ? '-1' : '';
+    nota(conBoleta && pdfFallo ? 'No se pudo obtener el PDF desde el SII: el mensaje lleva un link para que descargue su boleta.'
+      : !adjunta ? '' : celular ? 'El PDF va en un envío aparte: toca el botón, elige WhatsApp y después su chat.'
+      : 'El PDF va en un envío aparte: descárgalo y arrástralo al chat.');
+    if (conBoleta) traerPdf();
+  }
+
+  async function mostrar(id: string, marcar: string[]) {
+    turno++; const t = turno;
+    sesion = id; datos = null; pdf = null; pdfFallo = false; pidiendoPdf = false; cambio = false;
+    $('wa-para').textContent = 'Preparando…'; $('wa-opciones').replaceChildren(); $('wa-listo').hidden = true;
+    if (!dlg.open) dlg.showModal();
+    let d: (Datos & { ok: boolean; error?: string }) | null = null;
+    try { d = await post('/api/admin/whatsapp-sesion', { accion: 'opciones', id }); } catch { /* se avisa abajo */ }
+    if (t !== turno) return;
+    if (!d?.ok) { $('wa-para').textContent = d?.error ?? 'Error de conexión. Cierra e intenta de nuevo.'; return; }
+    datos = d;
+    $('wa-para').textContent = `Para ${d.paciente}. ${d.waBase ? 'Marca lo que quieres mandar.' : 'No tiene un teléfono válido: vas a tener que elegir el chat en WhatsApp.'}`;
+    for (const o of d.opciones) {
+      const l = document.createElement('label'); l.className = 'wa-op';
+      const i = document.createElement('input'); i.type = 'checkbox'; i.value = o.clave; i.disabled = !!o.motivo; i.checked = !o.motivo && marcar.includes(o.clave);
+      i.addEventListener('change', () => pintar());
+      const s = document.createElement('span'); s.textContent = o.etiqueta + (o.folio ? ` N° ${o.folio}` : '');
+      l.append(i, s);
+      if (o.motivo) { const p = document.createElement('small'); p.textContent = o.motivo; s.append(p); l.classList.add('wa-no'); }
+      $('wa-opciones').append(l);
+    }
+    pintar();
+  }
+
+  document.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-wa-sesion]');
+    if (!b?.dataset.waSesion) return;
+    e.preventDefault();
+    mostrar(b.dataset.waSesion, (b.dataset.waMarcar ?? '').split(',').filter(Boolean));
+  });
+  texto.addEventListener('input', enlazar);
+  abrir.addEventListener('click', () => {
+    // La boleta en PDF se anota al compartirla; con link, va en este mensaje.
+    anotar(marcadas().filter((c) => c !== 'boleta' || pdfFallo));
+    if (btnPdf.hidden) nota('✓ WhatsApp abierto. Falta que aprietes enviar.');
+    else nota('✓ WhatsApp abierto. Después de enviar, vuelve aquí y manda el PDF.');
+  });
+  btnPdf.addEventListener('click', async () => {
+    if (!pdf) return;
+    if (celular && navigator.canShare?.({ files: [pdf] })) {
+      try { await navigator.share({ files: [pdf] }); } catch (err) {
+        if ((err as Error).name === 'AbortError') return; // cerró el menú sin mandar
+        nota('No se pudo abrir el menú para compartir. Intenta de nuevo.'); return;
+      }
+      anotar(['boleta']); nota('✓ Boleta compartida.');
+      return;
+    }
+    const u = URL.createObjectURL(pdf);
+    const a = document.createElement('a'); a.href = u; a.download = pdf.name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 10000);
+    anotar(['boleta']); nota('✓ PDF descargado. Adjúntalo en el chat de WhatsApp.');
+  });
+  $('wa-cerrar').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  // En el Inicio, lo que ya mandó tiene que salir de la lista.
+  dlg.addEventListener('close', () => { turno++; if (cambio && location.pathname.replace(/\/$/, '') === '/admin') setTimeout(() => location.reload(), 400); });
+</script>
+
+<style is:global>
+  .wa-ses { width: min(30rem, 100vw); max-width: 100vw; max-height: 92dvh; margin: auto; padding: 1.25rem; border: 0; border-radius: 1rem; background: #fff; color: #1f2937; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; }
+  .wa-ses::backdrop { background: rgba(15, 23, 20, 0.5); }
+  @media (max-width: 640px) { .wa-ses { margin: auto 0 0; width: 100vw; border-radius: 1.1rem 1.1rem 0 0; padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); } }
+  .wa-ses .wa-cab { display: flex; justify-content: space-between; align-items: center; }
+  .wa-ses h2 { margin: 0; font: 600 1.2rem/1.3 inherit; font-size: 1.2rem; font-weight: 600; }
+  .wa-ses #wa-cerrar { width: 2.75rem; height: 2.75rem; margin-right: -0.75rem; border: 0; background: none; font-size: 1.1rem; color: #6b7280; cursor: pointer; }
+  .wa-ses .wa-para { margin: 0 0 0.5rem; font-size: 0.9rem; line-height: 1.45; color: #4b5563; }
+  .wa-ses .wa-op { display: flex; align-items: center; gap: 0.75rem; min-height: 2.9rem; padding: 0.3rem 0; border-top: 1px solid #eef0ee; font-size: 1rem; cursor: pointer; text-transform: none; letter-spacing: 0; color: inherit; }
+  .wa-ses .wa-op input { width: 1.3rem; height: 1.3rem; flex: none; margin: 0; accent-color: #15803d; }
+  .wa-ses .wa-op small { display: block; font-size: 0.8rem; line-height: 1.35; color: #6b7280; }
+  .wa-ses .wa-no { cursor: default; color: #6b7280; }
+  .wa-ses #wa-listo:not([hidden]) { display: flex; flex-direction: column; gap: 0.6rem; padding-top: 0.8rem; border-top: 1px solid #eef0ee; }
+  .wa-ses .wa-rot { font-size: 0.85rem; font-weight: 600; text-transform: none; letter-spacing: 0; color: #374151; }
+  .wa-ses textarea { width: 100%; box-sizing: border-box; padding: 0.7rem; border: 1px solid #d1d5db; border-radius: 0.6rem; font: inherit; font-size: 1rem; line-height: 1.45; resize: vertical; }
+  .wa-ses .wa-boton { display: block; width: 100%; box-sizing: border-box; padding: 0.85rem 1rem; border: 1px solid #15803d; border-radius: 0.7rem; background: #15803d; color: #fff; font: inherit; font-size: 1rem; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
+  .wa-ses .wa-boton[hidden] { display: none; }
+  .wa-ses .wa-boton:disabled { opacity: 0.6; cursor: default; }
+  .wa-ses .wa-segundo { background: #fff; color: #15803d; }
+  .wa-ses .wa-nota { margin: 0; font-size: 0.85rem; line-height: 1.4; color: #4b5563; }
+  .wa-ses .wa-nota:empty { display: none; }
+</style>
