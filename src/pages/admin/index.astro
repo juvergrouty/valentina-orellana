@@ -250,7 +250,7 @@ type Tarea = {
 };
 const vuelta = (() => { const u = new URL(Astro.url); for (const k of ['error', 'detail', 'aviso', 'hecho', 'boleta', 'pagado']) u.searchParams.delete(k); return u.pathname + u.search; })();
 const tareas: Tarea[] = [];
-const { cobros, box, comprobanteAlerts, boletaAlerts: boletaAlertsTodas, consentAlerts, rebotes, tarifas, impuestos, pagosPorDevolver, transferenciasPorRevisar, horasLink, banco, sinRut, revisarAgenda } = avisos;
+const { cobros, box, comprobanteAlerts, boletaAlerts: boletaAlertsTodas, consentAlerts, rebotes, tarifas, impuestos, pagosPorDevolver, transferenciasPorRevisar, horasLink, banco, sinRut, revisarAgenda, sinCorreo } = avisos;
 // El aviso de RUT (abajo) reemplaza al rojo «falta el RUT» de la misma sesión: uno solo por sesión.
 const idsSinRut = new Set((sinRut ?? []).map((r) => r.bookingId));
 const boletaAlerts = boletaAlertsTodas.filter((a) => !(idsSinRut.has(a.bookingId) && /rut/i.test(a.message)));
@@ -394,8 +394,8 @@ for (const h of horasLink ?? []) {
       chip: 'mandar por WhatsApp',
       titulo: `Mandarle a ${h.paciente} cómo llegar y los pasos a seguir`,
       detalle: h.waApagado
-        ? `Pagó su hora del ${fechaLarga(h.fecha)} a las ${h.hora} y no tiene correo; el envío automático por WhatsApp aún no está encendido · toca para abrir el mensaje listo en WhatsApp`
-        : `Pagó su hora del ${fechaLarga(h.fecha)} a las ${h.hora}, pero el WhatsApp automático no salió · toca para abrir el mensaje listo en WhatsApp`,
+        ? `Pagó su hora del ${fechaLarga(h.fecha)} a las ${h.hora} y no tiene correo; el envío automático por WhatsApp aún no está encendido`
+        : `Pagó su hora del ${fechaLarga(h.fecha)} a las ${h.hora}, pero el WhatsApp automático no salió`,
       href: h.waUrl ?? enSesion, externo: !!h.waUrl,
       accion: { tipo: 'form', action: '/api/admin/hora-link', campos: { id: h.bookingId, accion: 'pasos_hecho', redirect: vuelta }, texto: 'Ya se lo mandé' },
     });
@@ -415,6 +415,26 @@ for (const r of sinRut ?? []) {
 }
 if (sinRut === null) {
   tareas.push({ clave: ahoraClave, chip: 'revisar', titulo: 'No se pudieron revisar las sesiones pagadas sin RUT', detalle: 'Recarga en un rato.', href: null });
+}
+// Pacientes que no usan correo (28 dic 2026, avisosSinCorreo.ts): el mensaje queda listo y Vale lo manda con un toque.
+for (const a of sinCorreo ?? []) {
+  const sesion = `su sesión del ${fechaLarga(a.fecha)} a las ${a.hora}`;
+  const t = {
+    pasos: { titulo: `Mandarle a ${a.paciente} la confirmación y los pasos a seguir`, detalle: mayus(sesion), accion: 'pasos_hecho', dato: '' },
+    recordatorio: { titulo: `Recordarle a ${a.paciente} su sesión de ${a.esHoy ? 'hoy' : 'mañana'} a las ${a.hora}`, detalle: 'No usa correo, así que el recordatorio automático no le llega', accion: 'recordatorio_hecho', dato: a.fecha },
+    boleta: { titulo: `Mandarle a ${a.paciente} su boleta N° ${a.folio}`, detalle: `Ya está emitida · es de ${sesion}`, accion: 'boleta_hecha', dato: String(a.folio ?? '') },
+  }[a.tipo];
+  tareas.push({
+    clave: ahoraClave,
+    chip: 'mandar por WhatsApp',
+    titulo: t.titulo,
+    detalle: t.detalle,
+    href: a.waUrl, externo: true,
+    accion: { tipo: 'form', action: '/api/admin/hora-link', campos: { id: a.bookingId, accion: t.accion, dato: t.dato, redirect: vuelta }, texto: 'Ya se lo mandé' },
+  });
+}
+if (sinCorreo === null) {
+  tareas.push({ clave: ahoraClave, chip: 'revisar', titulo: 'No se pudo revisar qué falta mandar por WhatsApp', detalle: 'Recarga en un rato.', href: null });
 }
 if (horasLink === null) {
   tareas.push({ clave: ahoraClave, chip: 'revisar', titulo: 'No se pudieron revisar las horas con link', detalle: 'Recarga en un rato.', href: null });
@@ -716,6 +736,7 @@ const PAGO_TXT: Record<Sesion['pago'], string> = { 'pagada': 'pagada', 'por-paga
                           ? <a href={t.accion.url} target="_blank" rel="noopener" data-cobro-wa={t.accion.id} data-tomar-cobro={t.accion.id} class="hb hb-wa hb-ancho">Cobrar por WhatsApp</a>
                           : <span class="hoy-nota">Sin teléfono válido para WhatsApp.</span>)}
                         {t.accion?.tipo === 'wa' && t.accion.url && <span data-cobro-enviado={t.accion.id} hidden class="hoy-enviado">✓ WhatsApp abierto con el link de pago</span>}
+                        {t.accion?.tipo === 'form' && t.chip === 'mandar por WhatsApp' && t.externo && t.href && <a href={t.href} target="_blank" rel="noopener" class="hb hb-wa hb-ancho">Abrir WhatsApp con el mensaje</a>}
                         {t.accion?.tipo === 'link' && <a href={t.accion.url} target="_blank" rel="noopener" class="hb hb-borde hb-ancho">{t.accion.texto}</a>}
                         {/* Aviso obligatorio de RUT (23 nov 2026): se escribe aquí mismo y la boleta sale sola; sin «Recordar mañana». */}
                         {t.accion?.tipo === 'rut' && (

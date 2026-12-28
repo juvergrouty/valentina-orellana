@@ -314,7 +314,7 @@ const libresSemana = semanaDatos.reduce((n, d) => n + d.libres.length, 0);
         <b>✓ Sesión agendada</b>
         {(qp.get('pl_nombre') || qp.get('pl_fecha')) && <p class="ag-quien">{qp.get('pl_nombre') ?? ''}{/^\d{4}-\d{2}-\d{2}$/.test(qp.get('pl_fecha') ?? '') ? ` · ${largo(qp.get('pl_fecha')!)}` : ''}{qp.get('pl_hora') ? ` a las ${String(qp.get('pl_hora')).slice(0, 5)}` : ''}</p>}
         {plWaSent
-          ? <p>El link de pago ya le llegó por WhatsApp y por correo.</p>
+          ? <p>El link de pago ya le llegó por WhatsApp{qp.get('pl_sin_correo') === '1' ? '' : ' y por correo'}.</p>
           : <p>Ahora mándale el link de pago para que confirme su hora. Si no paga, la sesión queda en rojo «Por pagar» en la agenda.</p>}
         {plWaUrl && <a href={plWaUrl} target="_blank" rel="noopener" class="hb hb-wa hb-ancho" data-wa-enviado>{plSinTel ? 'Enviar link de pago por WhatsApp (eliges el contacto)' : 'Enviar link de pago por WhatsApp'}</a>}
         <div class="ag-dos">

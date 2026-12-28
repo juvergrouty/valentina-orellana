@@ -3,6 +3,7 @@ import { supabase } from './supabase';
 import { secreto } from './secretos';
 import { logError, logInfo } from './logger';
 import { leerRebotes } from './rebotes';
+import { esCorreoInterno } from './sinCorreo';
 
 // Baja del correo masivo a pacientes (decisión de Vale, 10 dic 2026, hallazgo H3).
 //
@@ -66,7 +67,7 @@ export async function prepararDestinatarios(lista: Destinatario[]): Promise<Resu
   const clave = secreto('ADMIN_SECRET');
   if (!clave) return { ok: false, error: 'sin_secreto' };
   const porCorreo = new Map<string, Destinatario>();
-  for (const d of lista) { const c = normalizarCorreo(d.email); if (c.includes('@') && !porCorreo.has(c)) porCorreo.set(c, { name: d.name, email: c }); }
+  for (const d of lista) { const c = normalizarCorreo(d.email); if (c.includes('@') && !esCorreoInterno(c) && !porCorreo.has(c)) porCorreo.set(c, { name: d.name, email: c }); }
   const correos = [...porCorreo.keys()];
   if (!correos.length) return { ok: true, enviar: [], excluidos: { baja: 0, rebote: 0 } };
 

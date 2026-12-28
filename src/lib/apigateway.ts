@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { secreto } from './secretos';
 import { sendBoletaEmail, ADMIN_EMAIL_FALLBACK } from './email';
+import { correoReal, esCorreoInterno, MARCA_BOLETA_WA_PENDIENTE } from './sinCorreo';
 import { todayCL } from './dateUtils';
 import { logError, logWarn } from './logger';
 import { upsertPatientFromBooking } from './patients';
@@ -190,6 +191,7 @@ export async function bhePdf(codigo: string, cfg?: AgwConfig): Promise<string | 
 
 /** Envía por email una BHE emitida. POST /api/v2/sii/bhe/emitidas/email/{codigo} */
 export async function bheEmail(codigo: string, email: string, cfg?: AgwConfig) {
+  if (esCorreoInterno(email)) throw new Error('Este paciente no usa correo.'); // sinCorreo.ts
   return agwPost(`/api/v2/sii/bhe/emitidas/email/${codigo}`, { destinatario: { email } }, cfg);
 }
 
@@ -362,6 +364,38 @@ export function folioVigente(notes: string | null): { folio: number; codigo: str
 }
 
 /**
+ * PDF de la boleta VIGENTE de una sesión (lo usan el link de la boleta por WhatsApp, /boleta/<código>, y la
+ * copia a Valentina de quien no usa correo). `folio`: el que se espera; si ya no es el vigente (se anuló), no se entrega.
+ */
+export async function pdfBoletaDeReserva(bookingId: string, folio: number): Promise<{ ok: true; pdfBase64: string } | { ok: false; error: 'no_vigente' | 'sii' }> {
+  const cfg = await getAgwConfig();
+  if (!cfg) return { ok: false, error: 'sii' };
+  const { data: b } = await supabase.from('bookings').select('session_date, paid_at, notes').eq('id', bookingId).maybeSingle();
+  const v = folioVigente(b?.notes ?? null);
+  if (!b || !v || v.folio !== folio) return { ok: false, error: 'no_vigente' };
+  let codigo = v.codigo;
+  if (!codigo) {
+    for (const periodo of periodosBoleta(b)) {
+      try { codigo = await codigoDeFolio(cfg.siiRut, periodo, folio, cfg); } catch { /* siguiente período */ }
+      if (codigo) break;
+    }
+    if (!codigo) return { ok: false, error: 'sii' };
+    const cod = codigo;
+    await cambiarNotas(bookingId, (n) => {
+      const x = n.replace(new RegExp(`(Boleta Folio ${folio})(?!\\d)(?! · Cod)`), `$1 · Cod ${cod}`);
+      return x === n ? null : x;
+    });
+  }
+  try {
+    const pdfBase64 = await bhePdf(codigo, cfg);
+    return pdfBase64 ? { ok: true, pdfBase64 } : { ok: false, error: 'sii' };
+  } catch (e) {
+    await logWarn('boleta/pdf', 'No se pudo obtener el PDF de la boleta', { bookingId, folio, error: e instanceof Error ? e.message : String(e) });
+    return { ok: false, error: 'sii' };
+  }
+}
+
+/**
  * Envía la boleta ya emitida de una reserva: al paciente (PDF adjunto desde
  * nuestro correo; si no hay PDF, el correo de apigateway.cl) y copia a
  * Valentina. Deja registro en notes: `BoletaEmailEnviada <iso> <email>` si
@@ -369,7 +403,7 @@ export function folioVigente(notes: string | null): { folio: number; codigo: str
  * Único punto de envío tras emitir — lo usan Flow, "Marcar como pagado",
  * "Emitir boleta" del panel y el cron de reintentos.
  */
-export async function enviarBoletaDeReserva(bookingId: string): Promise<{ sent: boolean; email?: string; error?: string; pendiente?: boolean }> {
+export async function enviarBoletaDeReserva(bookingId: string): Promise<{ sent: boolean; email?: string; error?: string; pendiente?: boolean; porWhatsapp?: boolean }> {
   const cfg = await getAgwConfig();
   if (!cfg) return { sent: false, error: 'API Gateway no configurado.' };
 
@@ -395,11 +429,25 @@ export async function enviarBoletaDeReserva(bookingId: string): Promise<{ sent: 
     return { sent: false, error: 'Esta sesión no tiene una boleta vigente (sin emitir o anulada).' };
   }
   const folio = vigente.folio;
-  if (!b.patient_email) {
-    // Sin email no hay a quién reintentar: se avisa una vez.
-    await descartarPendiente();
-    await logError('boleta/envio', 'Boleta emitida pero la reserva no tiene email del paciente — no se pudo enviar', { bookingId, folio });
-    return { sent: false, error: 'La reserva no tiene email del paciente.' };
+  if (!correoReal(b.patient_email)) {
+    // Paciente sin correo (28 dic 2026, sinCorreo.ts): no es un error. La boleta queda lista para mandarla
+    // por WhatsApp desde la sesión, la ficha o el aviso del Inicio.
+    await cambiarNotas(bookingId, (n) => {
+      const base = quitarPendiente(n);
+      const linea = new RegExp(`^${MARCA_BOLETA_WA_PENDIENTE} \\S+ ${folio}$`, 'm');
+      return linea.test(base) ? (base === n ? null : base) : `${base ? base + '\n' : ''}${MARCA_BOLETA_WA_PENDIENTE} ${new Date().toISOString()} ${folio}`;
+    });
+    // Copia para Valentina, igual que con las demás. No afecta el resultado.
+    try {
+      const pdf = await pdfBoletaDeReserva(bookingId, folio);
+      if (pdf.ok) {
+        const { data: notifRow } = await supabase.from('settings').select('value').eq('key', 'notification_email').maybeSingle();
+        await sendBoletaEmail({ to: notifRow?.value || ADMIN_EMAIL_FALLBACK, patientName: b.patient_name, folio, pdfBase64: pdf.pdfBase64 });
+      }
+    } catch (e) {
+      await logWarn('boleta/copia-admin', 'No salió la copia para Valentina de una boleta que va por WhatsApp', { bookingId, folio, error: e instanceof Error ? e.message : String(e) });
+    }
+    return { sent: false, porWhatsapp: true, error: 'No usa correo: mándasela por WhatsApp.' };
   }
 
   let codigo = vigente.codigo;
@@ -571,7 +619,7 @@ export async function emitBoletaParaReserva(
   // programada: la sesión es futura → no se emitió AÚN (no es error): queda la
   // marca BoletaProgramada y el cron la emite ese día. `mensaje` es el texto
   // para mostrarle a Valentina (8 oct 2026).
-): Promise<{ ok: boolean; folio?: number | null; codigo?: string | null; error?: string; alreadyEmitted?: boolean; enviada?: boolean; enviadaA?: string; errorEnvio?: string; programada?: boolean; fechaProgramada?: string; mensaje?: string }> {
+): Promise<{ ok: boolean; folio?: number | null; codigo?: string | null; error?: string; alreadyEmitted?: boolean; enviada?: boolean; enviadaA?: string; errorEnvio?: string; porWhatsapp?: boolean; programada?: boolean; fechaProgramada?: string; mensaje?: string }> {
   const cfg = await getAgwConfig();
   if (!cfg) return { ok: false, error: 'API Gateway no configurado.' };
 
@@ -755,7 +803,7 @@ export async function emitBoletaParaReserva(
     // vive en enviarBoletaDeReserva. Si falla, deja la reserva marcada como
     // pendiente y el cron boletas-pendientes la reintenta — antes, cualquier
     // falla en este tramo dejaba la boleta emitida y sin enviar para siempre.
-    let envio: { sent: boolean; email?: string; error?: string } = { sent: false };
+    let envio: { sent: boolean; email?: string; error?: string; porWhatsapp?: boolean } = { sent: false };
     if (opts.enviarEmail) {
       try { envio = await enviarBoletaDeReserva(bookingId); } catch (e) {
         envio = { sent: false, error: e instanceof Error ? e.message : String(e) };
@@ -764,7 +812,7 @@ export async function emitBoletaParaReserva(
     }
     const { data: after } = await supabase.from('bookings').select('notes').eq('id', bookingId).single();
     const codigo = folioVigente(after?.notes ?? null)?.codigo ?? null;
-    return { ok: true, folio, codigo, enviada: envio.sent, enviadaA: envio.email, errorEnvio: envio.error };
+    return { ok: true, folio, codigo, enviada: envio.sent, enviadaA: envio.email, errorEnvio: envio.error, porWhatsapp: envio.porWhatsapp };
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'Error al emitir';
     // Si el SII rechazó ANTES de emitir (sesión caída, pide autenticarse), se

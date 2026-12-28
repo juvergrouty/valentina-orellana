@@ -1,5 +1,6 @@
 ---
 export const prerender = false;
+import { correoReal } from '../../lib/sinCorreo';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
 import { leerCorreosAutomaticos, marcarCorreosVistos, type CorreoAutomatico } from '../../lib/correosAutomaticos';
@@ -51,7 +52,7 @@ const fmtHora = (iso: string) => new Date(iso).toLocaleString('es-CL', { timeZon
 // Pacientes activos para el selector
 const { data: patients } = await supabase
   .from('patients').select('name, email').eq('active', true).not('email', 'is', null).order('name');
-const patientList = (patients ?? []).filter(p => p.email);
+const patientList = (patients ?? []).filter(p => correoReal(p.email));
 
 const MONTHS = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 function fmt(iso: string) {

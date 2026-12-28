@@ -1,3 +1,4 @@
+import { correoReal } from '../../../lib/sinCorreo';
 import { timingSafeEqual } from 'node:crypto';
 import type { APIRoute } from 'astro';
 import { secreto } from '../../../lib/secretos';
@@ -99,7 +100,7 @@ export const GET: APIRoute = async ({ request }) => {
   let evalSent = 0, evalFailed = 0, evalSkipped = 0;
 
   for (const b of bookings ?? []) {
-    if (!b.patient_email) { skipped++; evalSkipped++; continue; }
+    if (!correoReal(b.patient_email)) { skipped++; evalSkipped++; continue; }
     if (b.session_date === '2099-12-31') { skipped++; evalSkipped++; continue; } // cobro manual sin fecha
 
     // ¿La sesión ya terminó? (hora real de Chile, considera horario de verano

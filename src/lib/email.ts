@@ -3,6 +3,7 @@ import { htmlATexto } from './htmlATexto';
 import { secreto } from './secretos';
 import { supabase } from './supabase';
 import { logEmail, logError, logInfo } from './logger';
+import { correoReal, esCorreoInterno } from './sinCorreo';
 import { stepsItems, STEPS_INTRO } from './stepsContent';
 import { todayCL, hoursUntilSessionCL } from './dateUtils';
 import { frasePlazoPago, AVISO_REAGENDAR, FORMAS_DE_PAGO } from './cobrosProximos';
@@ -21,6 +22,9 @@ import { asuntoPrueba, htmlCorreoMasivo } from './correoMasivo';
 import { cabecerasBaja, urlPaginaBaja } from './bajaCorreo';
 import { bloqueEntrarSesion, enlacePacienteSesion, enlaceValeSesion, filaEnlaceVale, meetDeNotas, normalizarMeet } from './enlaceSesion';
 
+/** Motivo que devuelven los envíos a quien no usa correo (se le escribe por WhatsApp). */
+export const MOTIVO_SIN_CORREO = 'Este paciente no usa correo: mándaselo por WhatsApp.';
+
 // Inicialización perezosa — no falla si la key no está configurada
 let _resend: Resend | null = null;
 function getResend(): Resend | null {
@@ -31,7 +35,14 @@ function getResend(): Resend | null {
     // Todo correo va también en texto plano (4 nov 2026): solo HTML empuja a spam en Gmail.
     const enviar = _resend.emails.send.bind(_resend.emails);
     _resend.emails.send = ((payload: Parameters<typeof enviar>[0], ...resto: unknown[]) => {
-      const p = payload as { html?: string; text?: string };
+      const p = payload as { html?: string; text?: string; to?: string | string[] };
+      // Paciente sin correo (28 dic 2026, sinCorreo.ts): su correo interno nunca recibe nada, venga de donde venga el envío.
+      const para = (Array.isArray(p.to) ? p.to : [p.to]).filter((t): t is string => !!t);
+      if (para.some(esCorreoInterno)) {
+        const reales = para.filter((t) => !esCorreoInterno(t));
+        if (!reales.length) return Promise.resolve({ data: null, error: { name: 'validation_error', message: MOTIVO_SIN_CORREO } }) as unknown as ReturnType<typeof enviar>;
+        p.to = reales;
+      }
       if (typeof p.html === 'string' && !p.text) {
         try { p.text = htmlATexto(p.html); } catch { /* sin versión de texto, pero el correo sale igual */ }
       }
@@ -948,7 +959,7 @@ export async function sendExpiredBookingAdminAlert(
           <tr><td style="padding:0.35rem 0;color:#6B6860;width:40%;">Paciente</td>
               <td style="padding:0.35rem 0;font-weight:500;">${escapeHtml(data.patient_name)}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Email</td>
-              <td style="padding:0.35rem 0;">${escapeHtml(data.patient_email)}</td></tr>
+              <td style="padding:0.35rem 0;">${escapeHtml(correoReal(data.patient_email) || 'No usa correo')}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Fecha reservada</td>
               <td style="padding:0.35rem 0;font-weight:500;">${formatDate(data.session_date)}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Hora</td>
@@ -994,7 +1005,7 @@ export async function sendRescheduleAdminAlert(
           <tr><td style="padding:0.35rem 0;color:#6B6860;width:40%;">Paciente</td>
               <td style="padding:0.35rem 0;font-weight:500;">${escapeHtml(data.patient_name)}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Email</td>
-              <td style="padding:0.35rem 0;">${escapeHtml(data.patient_email)}</td></tr>
+              <td style="padding:0.35rem 0;">${escapeHtml(correoReal(data.patient_email) || 'No usa correo')}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Antes</td>
               <td style="padding:0.35rem 0;text-decoration:line-through;color:#9B968C;">${formatDate(data.old_date)} ${String(data.old_time).slice(0, 5)}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Ahora</td>
@@ -1054,7 +1065,7 @@ export async function sendNotificationToAdmin(data: BookingEmailData, adminEmail
           <tr><td style="padding:0.35rem 0;color:#6B6860;width:40%;">Paciente</td>
               <td style="padding:0.35rem 0;font-weight:500;">${escapeHtml(data.patient_name)}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Email</td>
-              <td style="padding:0.35rem 0;">${escapeHtml(data.patient_email)}</td></tr>
+              <td style="padding:0.35rem 0;">${escapeHtml(correoReal(data.patient_email) || 'No usa correo')}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Teléfono</td>
               <td style="padding:0.35rem 0;">${escapeHtml(data.patient_phone)}</td></tr>
           <tr><td style="padding:0.35rem 0;color:#6B6860;">Sesión</td>
@@ -1251,7 +1262,7 @@ export async function sendTransferReceiptAdmin(opts: {
         ${LOGO_HEADER}
         <h1 style="font-family:Georgia,serif;font-size:1.35rem;font-weight:400;margin:0 0 0.75rem;">Comprobante de transferencia por confirmar</h1>
         <p style="font-size:0.9rem;line-height:1.6;color:#4A4840;margin:0 0 1rem;">
-          <strong>${escapeHtml(opts.patientName)}</strong> (${escapeHtml(opts.patientEmail)}) subió el comprobante adjunto.
+          <strong>${escapeHtml(opts.patientName)}</strong> ${correoReal(opts.patientEmail) ? `(${escapeHtml(opts.patientEmail)}) ` : ''}subió el comprobante adjunto.
           Revisa que la transferencia esté en tu banco y aprieta <strong>Confirmar pago</strong> en el aviso del panel: ahí queda pagado y se emite y envía la boleta.
         </p>
         <table style="width:100%;border-collapse:collapse;font-size:0.88rem;">

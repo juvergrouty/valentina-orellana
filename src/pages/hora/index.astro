@@ -3,6 +3,7 @@
 // La paciente abre /hora/<token>, que guarda el código en la cookie vo_hora y la trae aquí:
 // la URL queda limpia para GTM. Nunca muestra la agenda. Privada: noindex, sin sitemap (como /pagar).
 export const prerender = false;
+import { correoReal } from '../../lib/sinCorreo';
 import Layout from '../../layouts/BaseLayout.astro';
 import MediosDePago from '../../components/pago/MediosDePago.astro';
 import { supabase } from '../../lib/supabase';
@@ -45,7 +46,7 @@ const plazoPasado = !!h?.link_vence_at && Date.parse(h.link_vence_at) < Date.now
 // Pagada y después anulada por Vale (o reagendada a otra): no se le dice "confirmada".
 const anulada = !!h && pagada && h.status === 'cancelled';
 const enRevision = !!h && comprobanteEnRevision(h.notes);
-const necesitaCorreo = !!h && !h.patient_email;
+const necesitaCorreo = !!h && !correoReal(h.patient_email);
 const conSumUp = sumupConfigurado();
 const nombre = primerNombre(h?.patient_name);
 const duracion = h?.duration_min ?? 50;
@@ -69,7 +70,7 @@ if (h && pagada && h.patient_email) {
     }
   } catch { consentimientoUrl = null; }
 }
-const canalPasos = h?.link_canal === 'whatsapp' || (!!h?.patient_phone && !h?.patient_email) ? 'whatsapp' : 'correo';
+const canalPasos = h?.link_canal === 'whatsapp' || (!!h?.patient_phone && !correoReal(h?.patient_email)) ? 'whatsapp' : 'correo';
 
 // Datos para transferir (Configuración → Pagos), los mismos de /pagar.
 const { data: trRows } = await supabase.from('settings').select('key, value').like('key', 'transfer_%');
@@ -117,6 +118,7 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
               <label for="correo-flow" class="text-sm font-medium">Tu correo</label>
               <p class="text-xs text-stone">Para pagar, Flow pide un correo para mandarte el comprobante.</p>
               <input id="correo-flow" type="email" autocomplete="email" class="border border-dust rounded px-3 py-3 text-base" />
+              <label class="flex items-start gap-2 text-sm text-stone min-h-[44px] py-2"><input type="checkbox" id="correo-guardar" class="w-5 h-5 shrink-0" /> <span>Es mi correo: quiero recibir ahí también la confirmación y la boleta.</span></label>
               <p id="correo-error" class="hidden text-sm text-red-700" role="alert"></p>
               <button type="button" id="btn-flow-seguir" class="btn-dark w-full justify-center text-center">Seguir al pago</button>
             </div>
@@ -157,7 +159,7 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
                   ? <p class="text-sm leading-relaxed">Para conectarte, entra a este link a las {hora}: <a href={meet} class="underline break-all">{meet}</a></p>
                   : <p class="text-sm leading-relaxed">Te mando el link para conectarte {canalPasos === 'whatsapp' ? 'por WhatsApp' : 'a tu correo'} y también queda en tu calendario.</p>
               ) : (
-                <p class="text-sm leading-relaxed">{direccion ? `Te espero en ${direccion}.` : 'Te espero en mi consulta.'}</p>
+                <p class="text-sm leading-relaxed">{direccion ? `Te espero en ${direccion.replace(/\.+$/, "")}.` : 'Te espero en mi consulta.'}</p>
               )}
               <a href={calendarioUrl} target="_blank" rel="noopener" class="btn-outline w-full justify-center text-center mt-4 inline-flex">Agregar a mi calendario</a>
             </div>
@@ -194,7 +196,7 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
                 <input id="d-comuna" name="comuna" type="text" autocomplete="address-level2" class="border border-dust rounded px-3 py-3 text-base" />
                 {necesitaCorreo && (
                   <>
-                    <label class="text-sm font-medium" for="d-correo">Correo, para mandarte la boleta</label>
+                    <label class="text-sm font-medium" for="d-correo">Correo (opcional, si quieres recibir ahí la boleta)</label>
                     <input id="d-correo" name="correo" type="email" autocomplete="email" class="border border-dust rounded px-3 py-3 text-base" />
                   </>
                 )}
@@ -222,6 +224,7 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
                 <label for="correo-flow" class="text-sm font-medium">Tu correo</label>
                 <p class="text-xs text-stone">Para pagar, Flow pide un correo para mandarte el comprobante.</p>
                 <input id="correo-flow" type="email" autocomplete="email" class="border border-dust rounded px-3 py-3 text-base" />
+              <label class="flex items-start gap-2 text-sm text-stone min-h-[44px] py-2"><input type="checkbox" id="correo-guardar" class="w-5 h-5 shrink-0" /> <span>Es mi correo: quiero recibir ahí también la confirmación y la boleta.</span></label>
                 <p id="correo-error" class="hidden text-sm text-red-700" role="alert"></p>
                 <button type="button" id="btn-flow-seguir" class="btn-dark w-full justify-center text-center">Seguir al pago</button>
               </div>
@@ -357,7 +360,7 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
     preparando(btnActual, true);
     medios.forEach((b) => { b.disabled = true; });
     try {
-      const { res, data } = await api('flow', { correo, origen: origen(), medio: medioElegido });
+      const { res, data } = await api('flow', { correo, guardarCorreo: !!document.getElementById('correo-guardar')?.checked, origen: origen(), medio: medioElegido });
       medios.forEach((b) => { b.disabled = false; });
       if (data.pagada) { location.reload(); return; }
       if (data.necesitaCorreo) {
@@ -481,7 +484,7 @@ const datosJs = JSON.stringify({ token: h ? token : null, monto: h?.amount ?? 0,
     try {
       const { res, data } = await api('datos', datos);
       if (res.ok && data.ok) {
-        const boleta = data.boleta === 'emitida' ? ' Tu boleta va camino a tu correo.' : data.boleta === 'pendiente' ? ' Tu boleta te llega al correo apenas vea la transferencia en mi cuenta.' : '';
+        const boleta = data.boleta === 'emitida' ? (data.porWhatsapp ? ' Te mando tu boleta por WhatsApp.' : ' Tu boleta va camino a tu correo.') : data.boleta === 'pendiente' ? (data.porWhatsapp ? ' Te mando tu boleta por WhatsApp apenas vea la transferencia en mi cuenta.' : ' Tu boleta te llega al correo apenas vea la transferencia en mi cuenta.') : '';
         form.innerHTML = '<p class="text-sm leading-relaxed"><strong>Gracias, tus datos quedaron guardados.</strong>' + boleta + '</p>'
           + (data.consentimiento && !document.querySelector('a[href*="/consentimiento/"]') ? '<p class="text-sm text-stone mt-3 leading-relaxed">Antes de la primera sesión necesito que firmes el consentimiento informado. Toma un par de minutos.</p><a class="btn-dark w-full justify-center text-center mt-3 inline-flex" href="' + data.consentimiento + '">Firmar el consentimiento</a>' : '');
         return;

@@ -10,6 +10,7 @@
 // toma ANTES de enviar. Si la migración 0027 no está aplicada, todo se omite sin romper nada.
 // Las sesiones salen de `bookings` Y de Google Calendar (las de Encuadrado solo están ahí). Si el
 // calendario no se puede leer, no se envía nada (falla cerrado).
+import { correoReal } from '../sinCorreo';
 import { supabase } from '../supabase';
 import { logError, logInfo } from '../logger';
 import { todayCL, nowCL } from '../dateUtils';
@@ -302,7 +303,7 @@ export async function planSeguimientos(ahora = Date.now()): Promise<Plan> {
       const fila = existe(clave, '2A', d.referencia) ?? null;
       const dec = decisionConAprobacion(fila);
       if (dec.aprobacion) {
-        const porCorreo = !!normalizarCorreo(f.email);
+        const porCorreo = !!correoReal(f.email);
         plan.aprobaciones.push({ paso: '2A', envioId: fila?.id ?? null, clave, referencia: d.referencia, nombre,
           detalle: `Última sesión hace ${d.dias} días (suele venir cada ${d.intervalo}) · ${porCorreo ? 'por correo' : 'por WhatsApp'}`,
           estado: fila?.estado ?? 'nueva', motivo: fila?.motivo ?? null, intentos: fila?.intentos ?? 0,
@@ -416,7 +417,7 @@ export async function ejecutarSeguimientos(ahora = Date.now()): Promise<Resultad
 
   if (out.enHorario && plan.candidatos.length) {
     const wa = await getWhatsappConfig().catch(() => null);
-    const necesitaPlantillas = !!wa && plan.candidatos.some((c) => !normalizarCorreo(c.email));
+    const necesitaPlantillas = !!wa && plan.candidatos.some((c) => !correoReal(c.email));
     const plantillas = necesitaPlantillas ? await estadoPlantillas() : null;
     // El tope se cuenta con lo ya enviado + lo que sale en esta misma vuelta.
     const registro = [...plan.envios];

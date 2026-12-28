@@ -1,5 +1,6 @@
 ---
 export const prerender = false;
+import { correoReal } from '../../lib/sinCorreo';
 import Layout from '../../layouts/BaseLayout.astro';
 import MediosDePago from '../../components/pago/MediosDePago.astro';
 import { supabase } from '../../lib/supabase';
@@ -38,7 +39,9 @@ function formatDate(iso: string) {
   return new Date(iso + 'T00:00:00').toLocaleDateString('es-CL', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
-const pendingJson = JSON.stringify({ patientId: patient?.id ?? null });
+// Quien no usa correo (sinCorreo.ts) recibe todo por WhatsApp; Flow sí exige un correo para su comprobante.
+const sinCorreo = !!patient && !correoReal(patient.email);
+const pendingJson = JSON.stringify({ patientId: patient?.id ?? null, sinCorreo });
 
 // Horas que Valentina canceló (de hoy en adelante, sin pagar): se avisa en vez
 // de mostrar "no tienes pagos pendientes", con opciones para seguir.
@@ -102,7 +105,7 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
     ) : !pending.length && enRevision.length ? (
       <div class="text-center">
         <p class="font-heading text-2xl mb-3">Hola {patient.name.split(' ')[0]}</p>
-        <p class="text-stone">Recibí tu comprobante de transferencia por {formatCLP(totalRevision)} y lo estoy revisando. Apenas lo confirme te llegará la boleta a tu correo. No necesitas pagar de nuevo.</p>
+        <p class="text-stone">Recibí tu comprobante de transferencia por {formatCLP(totalRevision)} y lo estoy revisando. Apenas lo confirme {sinCorreo ? 'te mando la boleta por WhatsApp' : 'te llegará la boleta a tu correo'}. No necesitas pagar de nuevo.</p>
       </div>
     ) : !pending.length && canceladas.length ? null : !pending.length ? (
       <div class="text-center">
@@ -140,6 +143,14 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
         <!-- Apple Pay y Google Pay primero, una línea y después el resto, cada uno directo a su
              pago (8 dic 2026, Vale). La transferencia es la de siempre: datos y comprobante (22 nov). -->
         <MediosDePago transferenciaManual={{ id: 'btn-transfer-toggle', controls: 'transfer-box' }} />
+        {sinCorreo && (
+          <form id="correo-pago" hidden class="mt-5 border border-dust rounded-lg p-5 text-left flex flex-col gap-3">
+            <label for="correo-pago-input" class="font-medium">¿A qué correo mandamos el comprobante del pago?</label>
+            <p id="correo-pago-ayuda" class="text-sm text-stone">Flow lo pide para pagar con tarjeta o billetera. Puede ser el de alguien de confianza y no queda guardado en tu ficha. Si prefieres no dar uno, puedes pagar por transferencia.</p>
+            <input id="correo-pago-input" type="email" inputmode="email" autocomplete="email" autocapitalize="off" aria-describedby="correo-pago-ayuda" class="border border-dust rounded px-3 py-3 text-base" />
+            <button type="submit" class="btn-dark w-full justify-center text-center">Seguir al pago</button>
+          </form>
+        )}
         <p id="pagar-error" class="hidden text-sm text-red-600 text-center mt-3"></p>
         <div id="transfer-box" hidden class="mt-5 border border-dust rounded-lg p-5 text-left">
           <p class="font-medium mb-3">Pagar por transferencia</p>
@@ -233,7 +244,9 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
       const res = await fetch('/api/comprobante-transferencia', { method: 'POST', body: fd });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
-        form.innerHTML = data.confirmada
+        form.innerHTML = JSON.parse(pendingJson).sinCorreo
+          ? '<p class="text-sm text-center leading-relaxed"><strong>¡Listo! Recibí tu comprobante.</strong><br>Te escribo por WhatsApp con la confirmación y tu boleta. No necesitas hacer nada más.</p>'
+          : data.confirmada
           ? '<p class="text-sm text-center leading-relaxed"><strong>¡Listo! Recibí tu comprobante.</strong><br>Tu pago quedó registrado: en unos minutos te llegará a tu correo la confirmación con todos los detalles. No necesitas hacer nada más. Si no ves el correo, revisa spam o la pestaña Promociones.</p>'
           : '<p class="text-sm text-center leading-relaxed"><strong>¡Listo! Recibí tu comprobante.</strong><br>Apenas confirme la transferencia te llegará la boleta a tu correo. No necesitas hacer nada más. Si no ves el correo, revisa spam o la pestaña Promociones.</p>';
         return;
@@ -251,6 +264,27 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
   const botones = Array.from(document.querySelectorAll('[data-medio]'));
   if (!botones.length) return;
   const { patientId } = JSON.parse(pendingJson);
+  // Sin correo: se pide uno solo para el comprobante de Flow y se sigue con el medio elegido.
+  const cajaCorreo = document.getElementById('correo-pago');
+  const campoCorreo = document.getElementById('correo-pago-input');
+  let medioElegido = null;
+  const pedirCorreo = (btn) => {
+    medioElegido = btn;
+    volver();
+    cajaCorreo.hidden = false;
+    campoCorreo.focus();
+    cajaCorreo.scrollIntoView({ block: 'center' });
+  };
+  cajaCorreo?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(campoCorreo.value.trim())) {
+      errEl.textContent = 'Escribe un correo válido, por ejemplo nombre@gmail.com.';
+      errEl.classList.remove('hidden');
+      campoCorreo.focus();
+      return;
+    }
+    pagar(medioElegido ?? botones[0]);
+  });
   const errEl = document.getElementById('pagar-error');
   const texto = (btn, on) => {
     const t = btn.querySelector('[data-texto]');
@@ -263,9 +297,10 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
 
   // Cada botón lleva directo a su medio en Flow (medio → FLOW_MEDIOS, 8 dic 2026).
   const pagar = async (btn) => {
+    errEl.classList.add('hidden');
+    if (cajaCorreo && !campoCorreo.value.trim()) { pedirCorreo(btn); return; }
     botones.forEach((b) => { b.disabled = true; });
     texto(btn, true);
-    errEl.classList.add('hidden');
     try {
       const res = await fetch('/api/pagar-deuda', {
         method: 'POST',
@@ -273,6 +308,7 @@ const waDatos = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valen
         body: JSON.stringify({
           patientId,
           medio: btn.dataset.medio,
+          ...(cajaCorreo ? { correo: campoCorreo.value.trim() } : {}),
           // De qué anuncio llegó (si llegó por uno): ver /api/pagar-deuda.
           origen: (() => { try { return JSON.parse(localStorage.getItem('vo_origen') || 'null'); } catch { return null; } })(),
         }),

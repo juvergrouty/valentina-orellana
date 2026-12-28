@@ -1,0 +1,72 @@
+---
+// Boleta de honorarios para quien no usa correo (28 dic 2026, ver src/lib/sinCorreo.ts). El link lo manda
+// Valentina por WhatsApp: va firmado, vence y deja de servir si la boleta se anula. Página aparte del sitio a
+// propósito (sin BaseLayout): sin medición ni terceros que puedan ver la dirección. El PDF se pide recién al
+// tocar el botón, para que la vista previa de WhatsApp no lo descargue del SII.
+export const prerender = false;
+import { secreto } from '../../lib/secretos';
+import { leerTokenBoleta } from '../../lib/sinCorreo';
+
+const token = String(Astro.params.token ?? '');
+const r = leerTokenBoleta(token, secreto('ADMIN_SECRET'));
+if (!r.ok) Astro.response.status = r.motivo === 'vencido' ? 410 : 404;
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+const wa = `https://wa.me/56972735696?text=${encodeURIComponent('Hola Valentina, no pude abrir mi boleta. ¿Me la mandas de nuevo?')}`;
+---
+<!doctype html>
+<html lang="es-CL">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Tu boleta de honorarios</title>
+    <meta property="og:title" content="Tu boleta de honorarios" />
+    <meta property="og:description" content="Ps. Valentina Orellana" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style is:inline>
+      body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; align-items: center; justify-content: center; background: #FAF7F4; color: #1A1A18; font: 400 1.0625rem/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+      main { box-sizing: border-box; width: 100%; max-width: 27rem; padding: 2rem 1.5rem; text-align: center; }
+      main h1 { margin: 0 0 .75rem; font: 600 1.9rem/1.2 Georgia, 'Times New Roman', serif; text-wrap: balance; }
+      main p { margin: 0 0 1.5rem; color: #6B6860; text-wrap: pretty; }
+      main .quien { margin: 0 0 1.5rem; color: #6B6860; font-size: .95rem; }
+      main .boton { display: block; padding: 1rem 1.25rem; border-radius: .5rem; background: #576352; color: #fff; font-weight: 600; text-decoration: none; }
+      .boton[aria-busy="true"] { opacity: .75; }
+      main .otro { display: inline-block; margin-top: 1.25rem; padding: .5rem; color: #1A1A18; }
+      :focus-visible { outline: 3px solid #A8906C; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="quien">Ps. Valentina Orellana</p>
+      {r.ok ? (
+        <Fragment>
+          <h1>Boleta de honorarios N° {r.folio}</h1>
+          <p>Te sirve para pedir el reembolso en tu Isapre o seguro. Tarda unos segundos en abrirse.</p>
+          <a class="boton" id="ver" href={`/api/boleta/${token}`}>Ver mi boleta</a>
+          <a class="otro" href={wa}>¿No se abre? Escríbeme</a>
+        </Fragment>
+      ) : (
+        <Fragment>
+          <h1>{r.motivo === 'vencido' ? 'Este link ya venció' : 'Este link no es válido'}</h1>
+          <p>Escríbeme y te mando tu boleta de nuevo.</p>
+          <a class="boton" href={wa}>Escribirle a Valentina por WhatsApp</a>
+        </Fragment>
+      )}
+    </main>
+    <script is:inline>
+      (function () {
+        var b = document.getElementById('ver');
+        if (!b) return;
+        function listo() { b.textContent = 'Ver mi boleta'; b.removeAttribute('aria-busy'); }
+        b.addEventListener('click', function (e) {
+          if (b.getAttribute('aria-busy')) { e.preventDefault(); return; }
+          b.textContent = 'Abriendo tu boleta…'; b.setAttribute('aria-busy', 'true');
+          setTimeout(listo, 15000);
+        });
+        window.addEventListener('pageshow', listo);
+      })();
+    </script>
+  </body>
+</html>

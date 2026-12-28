@@ -8,17 +8,28 @@ import { chocaConOtraSesion } from '../../../lib/disponibilidad';
 import { tagBookingsWithPaymentToken, totalACobrarPorEmail } from '../../../lib/debt';
 import { FORMAS_DE_PAGO } from '../../../lib/cobrosProximos';
 import { origenManual } from '../../../lib/origen';
+import { nuevoCorreoInterno } from '../../../lib/sinCorreo';
+import { fichaPorTelefono } from '../../../lib/adoptarCorreo';
+import { normalizarTelefono } from '../../../lib/contacto';
 
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request }) => {
   try {
     const body = await request.json();
-    const { name, email, phone, amount, description, serviceType, sessionDate, sessionTime, modality, force, origen_canal } = body;
+    const { name, phone, amount, description, serviceType, sessionDate, sessionTime, modality, force, origen_canal } = body;
 
     // Validación básica
-    if (!name?.trim() || !email?.trim() || !amount || !description?.trim()) {
-      return Response.json({ error: 'Faltan campos requeridos (nombre, email, monto, descripción).' }, { status: 400 });
+    if (!name?.trim() || !amount || !description?.trim()) {
+      return Response.json({ error: 'Faltan campos requeridos (nombre, monto, descripción).' }, { status: 400 });
+    }
+    // Sin correo (28 dic 2026, sinCorreo.ts): basta el teléfono, y el link se manda por WhatsApp.
+    let email = String(body.email ?? '').trim();
+    if (!email) {
+      if (!normalizarTelefono(phone ?? '')) return Response.json({ error: 'Sin correo hace falta un teléfono válido, para mandarle el link por WhatsApp.' }, { status: 400 });
+      const ficha = await fichaPorTelefono(phone, name.trim());
+      email = ficha?.email || nuevoCorreoInterno();
+      if (ficha && !ficha.email) await supabase.from('patients').update({ email }).eq('id', ficha.id);
     }
     const amountInt = parseInt(amount);
     if (isNaN(amountInt) || amountInt < 1000) {

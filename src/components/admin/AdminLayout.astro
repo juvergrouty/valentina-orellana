@@ -1730,6 +1730,7 @@ input[type="radio"]    { width: auto; accent-color: #4f5ce8; }
       if (res.ok) {
         btn.closest('li')!.textContent = res.enviada
           ? `✓ Folio ${folio} registrado y enviado a ${res.enviadaA}.`
+          : enviar && res.porWhatsapp ? `✓ Folio ${folio} registrado. No usa correo: el mensaje con su boleta quedó en el Inicio para mandarlo por WhatsApp.`
           : enviar ? `✓ Folio ${folio} registrado. El correo no salió (${res.errorEnvio ?? 'error'}); se reintentará solo.` : `✓ Folio ${folio} registrado.`;
       } else {
         alert(res.error ?? 'No se pudo registrar el folio.');

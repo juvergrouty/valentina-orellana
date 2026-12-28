@@ -270,11 +270,17 @@ const TABS = [
         </div>
         <div>
           <label class="label" style="display:block;margin-bottom:0.3rem;">Email *</label>
-          <input type="email" name="email" required placeholder="correo@ejemplo.cl" />
+          <input type="email" name="email" id="np-email" required placeholder="correo@ejemplo.cl" />
         </div>
         <div>
           <label class="label" style="display:block;margin-bottom:0.3rem;">Teléfono *</label>
           <input type="tel" name="phone" required data-validar-telefono placeholder="+56 9 XXXX XXXX" />
+        </div>
+        <div style="grid-column:1/-1;">
+          <label style="display:flex;align-items:center;gap:0.5rem;min-height:2.75rem;font-size:0.88rem;cursor:pointer;">
+            <input type="checkbox" name="sin_correo" id="np-sin-correo" value="1" style="width:auto;" /> No usa correo: todo por WhatsApp
+          </label>
+          <p id="np-sin-correo-nota" style="display:none;font-size:0.8rem;color:var(--stone);line-height:1.45;">Basta el nombre y el teléfono; el resto lo puedes completar después en su ficha. Para la boleta vas a necesitar su RUT.</p>
         </div>
         <div>
           <label class="label" style="display:block;margin-bottom:0.3rem;">RUT *</label>
@@ -333,13 +339,29 @@ const TABS = [
 <script>
   // "No tiene RUT": se pide el documento de su país en vez del RUT.
   const npSinRut = document.getElementById('np-sin-rut') as HTMLInputElement | null;
+  const npSinCorreo = document.getElementById('np-sin-correo') as HTMLInputElement | null;
   npSinRut?.addEventListener('change', () => {
     const sin = npSinRut.checked;
     const rut = document.getElementById('np-rut') as HTMLInputElement;
-    rut.required = !sin; rut.disabled = sin; if (sin) rut.value = '';
+    rut.required = !sin && !npSinCorreo?.checked; rut.disabled = sin; if (sin) rut.value = '';
     (document.getElementById('np-doc') as HTMLElement).style.display = sin ? 'grid' : 'none';
-    (document.getElementById('np-doc-numero') as HTMLInputElement).required = sin;
-    (document.getElementById('np-doc-pais') as HTMLInputElement).required = sin;
+    (document.getElementById('np-doc-numero') as HTMLInputElement).required = sin && !npSinCorreo?.checked;
+    (document.getElementById('np-doc-pais') as HTMLInputElement).required = sin && !npSinCorreo?.checked;
+  });
+  // «No usa correo» (28 dic 2026): bastan nombre y teléfono; el asterisco se quita de lo que pasa a ser opcional.
+  npSinCorreo?.addEventListener('change', () => {
+    const sin = npSinCorreo.checked;
+    const form = npSinCorreo.form!;
+    const correo = document.getElementById('np-email') as HTMLInputElement;
+    correo.disabled = sin; if (sin) correo.value = '';
+    for (const n of ['email', 'address', 'comuna', 'rut', 'doc_numero', 'doc_pais']) {
+      const campo = form.elements.namedItem(n) as HTMLInputElement;
+      const esDoc = n.startsWith('doc_');
+      campo.required = !sin && (n === 'rut' ? !npSinRut?.checked : esDoc ? !!npSinRut?.checked : true);
+      const label = campo.parentElement?.querySelector('.label');
+      if (label) label.textContent = (label.textContent ?? '').replace(/ \*$/, '') + (sin ? '' : ' *');
+    }
+    (document.getElementById('np-sin-correo-nota') as HTMLElement).style.display = sin ? '' : 'none';
   });
 </script>
 

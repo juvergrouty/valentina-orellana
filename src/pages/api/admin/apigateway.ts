@@ -1,3 +1,6 @@
+import { correoReal, mensajeBoletaWhatsapp } from '../../../lib/sinCorreo';
+import { urlBoleta } from '../../../lib/avisosSinCorreo';
+import { enlaceWhatsapp } from '../../../lib/horaLinkUtil';
 import type { APIRoute } from 'astro';
 import { supabase } from '../../../lib/supabase';
 import { getAgwConfig, bheEmitidas, bhePdf, bheEmail, bheAnular, codigoDeFolio, clearAgwCache, fechaBoletaDesdeSesion, periodosBoleta, emitBoletaParaReserva, enviarBoletaDeReserva, folioVigente, mensajeErrorSii, MARCA_PENDIENTE, registrarFolioManual, cambiarNotas } from '../../../lib/apigateway';
@@ -68,7 +71,7 @@ export const POST: APIRoute = async ({ request }) => {
     if (r.programada) return json({ ok: true, programada: true, fechaProgramada: r.fechaProgramada, mensaje: r.mensaje });
     if (!r.ok) return json({ ok: false, error: r.error ?? 'Error al emitir' }, 502);
     if (r.alreadyEmitted) return json({ ok: false, error: `Esta sesión ya tiene la boleta Folio ${r.folio}. Usa "Enviar por email" para reenviarla.` }, 400);
-    return json({ ok: true, folio: r.folio, codigo: r.codigo, enviada: r.enviada, enviadaA: r.enviadaA, errorEnvio: r.errorEnvio });
+    return json({ ok: true, folio: r.folio, codigo: r.codigo, enviada: r.enviada, enviadaA: r.enviadaA, errorEnvio: r.errorEnvio, porWhatsapp: r.porWhatsapp === true });
   }
 
   // ── Registrar a mano un folio ya emitido en el SII ────────────────────────
@@ -80,9 +83,9 @@ export const POST: APIRoute = async ({ request }) => {
     if (!bookingId) return json({ ok: false, error: 'Falta booking_id.' }, 400);
     const r = await registrarFolioManual(bookingId, folio, body.enviar === true);
     if (!r.ok) return json({ ok: false, error: r.error }, 400);
-    let envio: { sent: boolean; email?: string; error?: string } | null = null;
+    let envio: { sent: boolean; email?: string; error?: string; porWhatsapp?: boolean } | null = null;
     if (body.enviar === true) envio = await enviarBoletaDeReserva(bookingId);
-    return json({ ok: true, folio, enviada: envio?.sent ?? false, enviadaA: envio?.email, errorEnvio: envio?.error });
+    return json({ ok: true, folio, enviada: envio?.sent ?? false, enviadaA: envio?.email, errorEnvio: envio?.error, porWhatsapp: envio?.porWhatsapp === true });
   }
 
   // ── Enviar la boleta por email al paciente ────────────────────────────────
@@ -95,7 +98,7 @@ export const POST: APIRoute = async ({ request }) => {
     if (!b) return json({ ok: false, error: 'Reserva no encontrada.' }, 404);
 
     const email = (body.email ?? '').trim() || (b.patient_email ?? '');
-    if (!email) return json({ ok: false, error: 'Falta el email de destino.' }, 400);
+    if (!correoReal(email)) return json({ ok: false, error: 'Este paciente no usa correo: usa «Enviar por WhatsApp».' }, 400);
 
     // Resguardo contra envíos duplicados (p.ej. doble clic, o un reintento del
     // navegador): si esta misma boleta ya se envió a este mismo correo hace
@@ -157,6 +160,20 @@ export const POST: APIRoute = async ({ request }) => {
     } catch (e) {
       return json({ ok: false, error: mensajeErrorSii(e instanceof Error ? e.message : 'Error al enviar') }, 502);
     }
+  }
+
+  // ── Boleta por WhatsApp (28 dic 2026): mensaje listo con el link a su PDF (/boleta/<código>) ──
+  // Lo manda Valentina con un toque; al abrir WhatsApp queda anotada (hora-link: boleta_hecha).
+  if (action === 'whatsapp') {
+    const bookingId = body.booking_id;
+    if (!bookingId) return json({ ok: false, error: 'Falta booking_id.' }, 400);
+    const { data: b } = await supabase.from('bookings').select('patient_name, patient_phone, notes').eq('id', bookingId).single();
+    if (!b) return json({ ok: false, error: 'Reserva no encontrada.' }, 404);
+    const { folio } = parseBoleta(b.notes);
+    if (!folio) return json({ ok: false, error: 'Esta sesión no tiene una boleta vigente.' }, 400);
+    const url = urlBoleta(bookingId, folio);
+    if (!url) return json({ ok: false, error: 'No se pudo armar el link de la boleta.' }, 500);
+    return json({ ok: true, folio, waUrl: enlaceWhatsapp(b.patient_phone, mensajeBoletaWhatsapp({ nombre: b.patient_name, folio, url })) });
   }
 
   // ── PDF de la boleta (devuelve base64 para descargar) ─────────────────────

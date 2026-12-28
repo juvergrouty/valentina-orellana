@@ -1,3 +1,4 @@
+import { avisosSinCorreo, type AvisoSinCorreo } from './avisosSinCorreo';
 import { supabase } from './supabase';
 import { getBoletaAlerts, type BoletaAlert } from './boletaAlerts';
 import { getConsentAlerts, type ConsentAlert } from './consent';
@@ -165,6 +166,8 @@ export type AvisosPanel = {
   // Reservas tomadas con Google Calendar caído o desconectado: "revisar: posible choque de agenda",
   // hasta "Ya lo revisé" (10 dic 2026, revisarAgenda.ts). null = no se pudo revisar.
   revisarAgenda: AvisoRevisarAgenda[] | null;
+  // Pacientes sin correo: pasos, recordatorio y boleta por mandar por WhatsApp (28 dic 2026). null = no se pudo revisar.
+  sinCorreo: AvisoSinCorreo[] | null;
 };
 export type ChatAsistente = { id: string; nombre: string | null; telefono: string; estado: string; motivo: string | null };
 
@@ -182,7 +185,7 @@ export async function cargarAvisosPanel(origen: string, tiempos?: Record<string,
     const t0 = Date.now();
     return p.finally(() => { if (tiempos) tiempos[nombre] = Date.now() - t0; });
   };
-  const [newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, , cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente, revisarAgenda] = await Promise.all([
+  const [newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, , cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente, revisarAgenda, sinCorreo] = await Promise.all([
     // Errores nuevos desde la última visita a /admin/logs (pedido explícito de
     // Valentina, 24 sep 2026: "queda visible en /admin/logs" no sirve si nadie mira).
     medir('errores', contarErroresNuevos().catch(() => 0)),
@@ -227,6 +230,7 @@ export async function cargarAvisosPanel(origen: string, tiempos?: Record<string,
     medir('sinRut', sesionesSinRut().catch((): SinRut[] | null => null)),
     medir('asistente', chatsAsistenteSinVer().catch((): ChatAsistente[] => [])),
     medir('revisarAgenda', avisosRevisarAgenda().catch((): AvisoRevisarAgenda[] | null => null)),
+    medir('sinCorreo', avisosSinCorreo().catch((): AvisoSinCorreo[] | null => null)),
   ]);
-  return { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente, revisarAgenda };
+  return { newErrorCount, boletaAlerts, consentAlerts, comprobanteAlerts, blockedDayAlerts, feriadoAlerts, google, cumpleanos, rebotes, tarifas, mantencion, box, cobros, impuestos, correosFallidos, pagosPorDevolver, transferenciasPorRevisar, calendarioPendiente, pausasPorAprobar, horasLink, banco, sinRut, chatsAsistente, revisarAgenda, sinCorreo };
 }

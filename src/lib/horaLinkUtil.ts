@@ -138,7 +138,7 @@ export function mensajePasosWhatsapp(o: { nombre: string; fecha: string; hora: s
       ? `La sesión es online; entra a este link a las ${o.hora}: ${o.meet}`
       : 'La sesión es online. El link para conectarte te llega en la invitación de Google Calendar; si no la ves, me escribes y te lo mando.');
   } else {
-    lineas.push(o.direccion ? `Te espero en ${o.direccion}.` : 'Es presencial, en mi consulta. Si necesitas la dirección, me escribes.');
+    lineas.push(o.direccion ? `Te espero en ${o.direccion.replace(/\.+$/, '')}.` : 'Es presencial, en mi consulta. Si necesitas la dirección, me escribes.');
   }
   if (o.pasosUrl) lineas.push(`Aquí están los pasos a seguir antes de la sesión: ${o.pasosUrl}`);
   lineas.push(`Nos vemos el ${fechaLarga(o.fecha).split(' ')[0]}.`);

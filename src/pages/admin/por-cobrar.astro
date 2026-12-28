@@ -1,5 +1,6 @@
 ---
 export const prerender = false;
+import { correoReal } from '../../lib/sinCorreo';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { supabase } from '../../lib/supabase';
 import { frasePlazoPago, AVISO_REAGENDAR, FORMAS_DE_PAGO } from '../../lib/cobrosProximos';
@@ -129,7 +130,7 @@ const errorDetail   = Astro.url.searchParams.get('detail') ?? '';
               <tr>
                 <td class="pc-nom-td">
                   <p style="font-weight:600;font-size:0.88rem;">{b.patient_name}</p>
-                  {b.patient_email && <p style="font-size:0.75rem;color:var(--stone);">{b.patient_email}</p>}
+                  <p style="font-size:0.75rem;color:var(--stone);">{correoReal(b.patient_email) || 'No usa correo'}</p>
                 </td>
                 <td style="font-size:0.84rem;" data-label="Sesión">{SESSION_LABELS[b.session_type] ?? b.session_type}</td>
                 <td style="font-size:0.84rem;color:var(--stone);" data-label="Fecha">{formatDate(b.session_date)}{b.session_time ? ` · ${b.session_time.slice(0,5)}` : ''}</td>
@@ -146,13 +147,13 @@ const errorDetail   = Astro.url.searchParams.get('detail') ?? '';
                       </svg>
                     </a>
                   )}
-                  {!enConsulta && patientId && b.patient_email && (
+                  {!enConsulta && patientId && correoReal(b.patient_email) && (
                     <button type="button" class="btn-send-debt-email icon-btn" data-patient={patientId} title="Enviar por correo"
                       style="display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;background:var(--ink);border-radius:6px;color:white;border:none;cursor:pointer;">
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 5L2 7"/></svg>
                     </button>
                   )}
-                  {!enConsulta && !waUrl && !(patientId && b.patient_email) && (
+                  {!enConsulta && !waUrl && !(patientId && correoReal(b.patient_email)) && (
                     <span style="font-size:0.75rem;color:var(--stone);">Sin link guardado</span>
                   )}
                 </td>

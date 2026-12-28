@@ -1,3 +1,4 @@
+import { esCorreoInterno } from './sinCorreo';
 import { supabase } from './supabase';
 import { logError } from './logger';
 import { sendStepsEmail, sendConsentLinkEmail } from './email';
@@ -221,6 +222,14 @@ export async function sendStepsOnFirstPayment(b: {
     const patientId = await upsertPatientFromBooking(b);
     if (!patientId) return false;
 
+    // Paciente sin correo (28 dic 2026, sinCorreo.ts): no hay nada que mandar por correo. Queda en el Inicio
+    // el mensaje listo con cómo llegar y los pasos; el consentimiento ya tiene su aviso y su botón de WhatsApp.
+    if (esCorreoInterno(email)) {
+      const { dejarPasosWhatsapp } = await import('./horaLink'); // carga diferida: horaLink usa este archivo
+      if (paidBookingIds[0]) await dejarPasosWhatsapp(paidBookingIds[0]);
+      return true;
+    }
+
     // Desde la cola de envíos (con llave de idempotencia): primero se envía y
     // después se marca. Así, si el proceso se corta entre medio, el reintento
     // lo vuelve a enviar con la MISMA llave (Resend no lo duplica) en vez de
@@ -273,6 +282,7 @@ export async function sendStepsOnFirstPayment(b: {
 // tiene uno vigente firmado ni uno ya enviado esperando firma. Mismo link y
 // mismo registro (sent_at/sent_via) que el botón "Enviar por correo" de la ficha.
 export async function enviarConsentimientoSiFalta(patientId: string, name: string, email: string, opts: { idempotencyKey?: string } = {}): Promise<boolean> {
+  if (esCorreoInterno(email)) return true; // sin correo: se firma desde el link por WhatsApp
   try {
     const { data: rows, error: errC } = await supabase.from('consents').select('*').eq('patient_id', patientId);
     if (errC) return false;

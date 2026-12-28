@@ -1,5 +1,6 @@
 ---
 export const prerender = false;
+import { correoReal } from '../../lib/sinCorreo';
 import AdminLayout from '../../components/admin/AdminLayout.astro';
 import { planSeguimientos, type Plan } from '../../lib/seguimientos/motor';
 import { NOMBRE_PASO, PLANTILLAS, textoWhatsapp, correoTextoPlano, type Paso } from '../../lib/seguimientos/textos';
@@ -29,7 +30,7 @@ const ESTADO_ENVIO: Record<string, string> = { enviado: 'Enviado', error: 'No se
 const ESTADO_PLANTILLA: Record<string, string> = { APPROVED: 'Aprobada', PENDING: 'En revisión', REJECTED: 'Rechazada', PAUSED: 'Pausada', DISABLED: 'Desactivada' };
 const vuelta = '/admin/seguimientos';
 const candidatos = plan?.candidatos ?? [];
-const vistaPrevia = (paso: Paso, c: (typeof candidatos)[number]) => normalizarCorreo(c.email) ? correoTextoPlano(paso, c.datos) : textoWhatsapp(paso, c.datos);
+const vistaPrevia = (paso: Paso, c: (typeof candidatos)[number]) => correoReal(c.email) ? correoTextoPlano(paso, c.datos) : textoWhatsapp(paso, c.datos);
 const registro = (plan?.envios ?? []).filter((e) => e.paso !== 'resumen' && e.estado !== 'por_aprobar').sort((a, b) => b.id - a.id).slice(0, 60);
 const btn = (accion: string, id: string | number, texto: string, clase: string) => ({ accion, id: String(id), texto, clase });
 ---
@@ -145,7 +146,7 @@ const btn = (accion: string, id: string | number, texto: string, clase: string) 
           {candidatos.filter((c) => c.paso !== '3A').map((c) => (
             <tr class="border-t align-top">
               <td class="p-2">{c.nombre || 'Sin nombre'}</td>
-              <td class="p-2">{NOMBRE_PASO[c.paso]} · {normalizarCorreo(c.email) ? 'Correo' : 'WhatsApp'}</td>
+              <td class="p-2">{NOMBRE_PASO[c.paso]} · {correoReal(c.email) ? 'Correo' : 'WhatsApp'}</td>
               <td class="p-2 whitespace-pre-line text-gray-700">{vistaPrevia(c.paso, c)}</td>
             </tr>
           ))}
@@ -161,7 +162,7 @@ const btn = (accion: string, id: string | number, texto: string, clase: string) 
         <tbody>
           {(plan?.consultas ?? []).map((p) => (
             <tr class="border-t align-top">
-              <td class="p-2"><strong>{p.nombre || 'Sin nombre'}</strong><br /><span class="text-gray-500">{p.email || (p.telefono ? `+${p.telefono}` : '')}</span></td>
+              <td class="p-2"><strong>{p.nombre || 'Sin nombre'}</strong><br /><span class="text-gray-500">{correoReal(p.email) || (p.telefono ? `+${p.telefono}` : '')}</span></td>
               <td class="p-2">{ORIGEN[p.origen] ?? p.origen}{p.codigo ? ` · ${p.codigo}` : ''}<br /><span class="text-gray-500">Desde el {fecha(p.creado_at)}</span></td>
               <td class="p-2">{ESTADO[p.estado] ?? p.estado}</td>
               <td class="p-2">{p.motivo}</td>
@@ -175,7 +176,7 @@ const btn = (accion: string, id: string | number, texto: string, clase: string) 
                   {p.estado === 'activa' && !p.no_escribir && (
                     <form method="POST" action="/api/admin/seguimientos"><input type="hidden" name="accion" value="respondio" /><input type="hidden" name="id" value={p.id} /><input type="hidden" name="redirect" value={vuelta} /><button class="underline text-gray-600">Me respondió</button></form>
                   )}
-                  {p.estado === 'activa' && !p.no_escribir && p.email && !p.segundo_aprobado && !p.tiene1B && (
+                  {p.estado === 'activa' && !p.no_escribir && correoReal(p.email) && !p.segundo_aprobado && !p.tiene1B && (
                     <form method="POST" action="/api/admin/seguimientos"><input type="hidden" name="accion" value="segundo_aprobado" /><input type="hidden" name="id" value={p.id} /><input type="hidden" name="redirect" value={vuelta} /><button class="underline text-gray-600">No me respondió: enviar el segundo cuando toque</button></form>
                   )}
                 </div>

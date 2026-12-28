@@ -1,3 +1,4 @@
+import { correoReal } from './sinCorreo';
 import { supabase } from './supabase';
 import { sendPendingExpiredEmail, sendExpiredBookingAdminAlert, ADMIN_EMAIL_FALLBACK } from './email';
 import { deleteBookingFromCalendar } from './syncCalendar';
@@ -125,7 +126,7 @@ export async function expireStaleBookings(siteUrl?: string): Promise<{ claimed: 
       catch (e) { await logError('bookings/expirar', 'No se pudo borrar el evento de Google Calendar', { bookingId: b.id, error: e instanceof Error ? e.message : String(e) }); }
     }
 
-    if (b.patient_email) {
+    if (correoReal(b.patient_email)) {
       try {
         await sendPendingExpiredEmail({
           patient_name:  b.patient_name,
